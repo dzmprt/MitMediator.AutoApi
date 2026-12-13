@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using MitMediator.AutoApi.Abstractions;
 using MitMediator.AutoApi.Tests.RequestsForTests;
 using MitMediator.AutoApi.Tests.RequestsForTests.Test.Queries.Get;
@@ -22,7 +22,7 @@ public class EndpointsRegistrationsTests
     }
 
     [Fact]
-    public void UseAutoApi_RegistersAllExpectedRoutes()
+    public async Task UseAutoApi_RegistersAllExpectedRoutes()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddOnlyMitMediator();
@@ -46,9 +46,10 @@ public class EndpointsRegistrationsTests
             builder.Services.AddTransient(handlerInterface, dummyHandlerType);
         }
 
-        var app = builder.Build();
+        builder.WebHost.UseTestServer();
+        await using var app = builder.Build();
         app.UseAutoApi("api");
-        app.Start();
+        await app.StartAsync();
 
         var endpointDataSource = app.Services.GetRequiredService<EndpointDataSource>();
         var endpoints = endpointDataSource.Endpoints;
@@ -112,7 +113,9 @@ public class EndpointsRegistrationsTests
             e => Matches(e, "DELETE", "api/v1/tests/{key1}/{key2}/{key3}/{key4}/{key5}/{key6}/{key7}/by7-keys"));
 
 
-        Assert.DoesNotContain(endpoints, e => Matches(e, "POST", "TestIgnore"));
+        var ignored = new RequestInfo(typeof(IgnoreCommand), "api");
+        Assert.True(ignored.IsIgnored);
+        Assert.DoesNotContain(endpoints, e => Matches(e, "POST", ignored.Pattern));
 
         Assert.Contains(endpoints, e => Matches(e, "GET", "api/v1/custom-tag-but/remove-tag-from-suffix"));
 

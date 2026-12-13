@@ -5,16 +5,22 @@ namespace MitMediator.AutoApi;
 
 internal static class RouteValueEncoder
 {
-    public static string? GetCreatedLocation(HttpContext context, string? pattern, object? result)
+    public static string? GetCreatedLocation<TRequest>(HttpContext context, RequestInfo info, TRequest request, object? result)
     {
-        if (pattern is null || result is not IResourceKey resourceKey ||
+        if (result is not IResourceKey resourceKey ||
             resourceKey.GetResourceKey() is not { Length: > 0 } key)
         {
             return null;
         }
 
-        const string keySuffix = "/{key}";
-        var route = pattern[..^keySuffix.Length].Trim('/');
+        var route = info.Pattern.Trim('/');
+        for (var index = 1; index <= info.KeysCount; index++)
+        {
+            var name = info.KeysCount == 1 ? "Key" : $"Key{index}";
+            var placeholder = info.KeysCount == 1 ? "{key}" : $"{{key{index}}}";
+            route = route.Replace(placeholder, EncodeRequestKey(request, name));
+        }
+
         var pathBase = context.Request.PathBase.ToUriComponent().TrimEnd('/');
         var resourcePath = route.Length == 0 ? Encode(key) : route + "/" + Encode(key);
         return pathBase + "/" + resourcePath;

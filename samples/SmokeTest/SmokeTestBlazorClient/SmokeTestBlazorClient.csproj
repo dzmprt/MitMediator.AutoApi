@@ -8,11 +8,14 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.Validation" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" PrivateAssets="all" />
     </ItemGroup>
 
     <ItemGroup>
+      <Compile Include="../ApiContractChecks.cs" Link="ApiContractChecks.cs" />
+      <Compile Include="../FileUploadChecks.cs" Link="FileUploadChecks.cs" />
       <ProjectReference Include="..\..\..\src\MitMediator.AutoApi.HttpMediator\MitMediator.AutoApi.HttpMediator.csproj" />
       <ProjectReference Include="..\SmokeTest.Application\SmokeTest.Application.csproj" />
     </ItemGroup>

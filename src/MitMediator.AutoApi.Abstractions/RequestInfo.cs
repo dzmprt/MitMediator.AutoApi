@@ -72,40 +72,56 @@ public class RequestInfo
     /// <summary>
     /// Create RequestInfo.
     /// </summary>
-    // /// <exception cref="Exception">Suffix can't be specified when a custom pattern is provided.</exception>
     public RequestInfo(Type requestType, string? basePath = null)
+        : this(requestType, basePath, GetContract(requestType)) { }
+
+    internal static RequestInfo? TryCreate(Type requestType, string? basePath)
     {
-        var implementsIRequest = requestType
-            .GetInterfaces()
-            .Any(i => i.IsGenericType &&
-                      (i.GetGenericTypeDefinition() == typeof(IRequest<>))
-            );
+        var contract = GetContract(requestType);
+        return contract.Response is null ? null : new RequestInfo(requestType, basePath, contract);
+    }
 
-        if (!implementsIRequest)
-        {
+    private static (Type? Response, Type[] Keys) GetContract(Type requestType)
+    {
+        var interfaces = requestType.GetInterfaces();
+        var response = FindResponseType(interfaces);
+        var keys = response is null ? null : FindKeyInterface(interfaces)?.GenericTypeArguments;
+        return (response, keys ?? Type.EmptyTypes);
+    }
+
+    private RequestInfo(Type requestType, string? basePath, (Type? Response, Type[] Keys) contract)
+    {
+        ResponseType = contract.Response ??
             throw new ArgumentException($"{nameof(requestType)} must implement IRequest<T>", nameof(requestType));
-        }
-
-        BasePath = basePath;
+        BasePath = basePath ?? string.Empty;
         RequestType = requestType;
-        Tag = GetTag(requestType);
-        Version = GetVersion(requestType);
+        KeyTypes = contract.Keys;
+        IsKeyRequest = KeyTypes.Length != 0;
+        KeysCount = IsKeyRequest ? KeyTypes.Length : null;
+
+        var route = GetRoute(requestType, basePath, KeyTypes.Length);
+        Tag = route.Tag;
+        PluralizedTag = route.PluralizedTag;
+        Version = route.Version;
+        Suffix = route.Suffix;
+        Pattern = route.Pattern;
+        PatternWithTypesOfRoutParams = IsKeyRequest
+            ? MapKeyTypesInPattern(Pattern, KeyTypes) : Pattern;
         Description = GetDescription(requestType);
-        PluralizedTag = GetPluralizedTag(requestType);
-        Pattern = GetPattern(requestType, basePath);
-        PatternWithTypesOfRoutParams = GetPattern(requestType, basePath, true);
-        Suffix = GetSuffix(requestType);
         MethodType = GetHttpMethod(requestType);
+        if (typeof(IStreamRequest).IsAssignableFrom(requestType))
+        {
+            if (typeof(IFileRequest).IsAssignableFrom(requestType))
+                throw new NotSupportedException($"{requestType.Name} cannot implement both IStreamRequest and IFileRequest.");
+            if (MethodType is not (MethodType.Post or MethodType.PostCreate or MethodType.Put))
+                throw new NotSupportedException($"{requestType.Name} requires HTTP POST or PUT for streaming.");
+        }
         ContentType = GetContentType(requestType);
         IsIgnored = GetIsIgnored(requestType);
-        ResponseType = GetResponseType(requestType);
-        IsKeyRequest = GetIsKeyRequest(requestType);
         IsDisableAntiforgery = GetIsDisableAntiforgery(requestType);
-        if (IsKeyRequest)
-        {
-            KeysCount = GetKeysCount(requestType);
-        }
     }
+
+    internal Type[] KeyTypes { get; }
 
     private static bool GetIsDisableAntiforgery(Type requestType)
     {
@@ -123,20 +139,6 @@ public class RequestInfo
     {
         var attribute = requestType.GetCustomAttribute<IgnoreRequestAttribute>();
         return attribute != null;
-    }
-
-    private static string GetTag(Type requestType)
-    {
-        var attribute = requestType.GetCustomAttribute<TagAttribute>();
-        var tag = attribute?.Tag;
-        if (string.IsNullOrWhiteSpace(tag))
-        {
-            var requestNameToKebab = RemoveKeywordsAndSplitToKebab(requestType.Name);
-            tag = requestNameToKebab.Split("-").First();
-            return tag;
-        }
-
-        return SplitPascalCaseToKebab(tag);
     }
 
     private static string GetVersion(Type requestType)
@@ -159,140 +161,88 @@ public class RequestInfo
 
     public static string GetPattern(Type requestType, string? basePath = null, bool useRouteOptionsConstraintMap = false)
     {
-        var patternAttribute = requestType.GetCustomAttribute<PatternAttribute>();
-        var isKeyRequest = GetIsKeyRequest(requestType);
-        if (patternAttribute?.Pattern is not null)
-        {
-            if (!isKeyRequest)
-            {
-                return patternAttribute.Pattern;
-            }
-
-            var customPattern = patternAttribute.Pattern;
-            var keysCount = GetKeysCount(requestType);
-
-            if (keysCount == 1)
-            {
-                if (!patternAttribute.Pattern.Contains("{key}"))
-                {
-                    throw new Exception("Custom pattern must contain '{key}'.");
-                }
-
-            }
-            else
-            {
-                for (var i = 1; i < keysCount + 1; i++)
-                {
-                    if (!patternAttribute.Pattern.Contains($"{{key{i}"))
-                    {
-                        throw new Exception($"Custom pattern must contain '{{key{i}}}'.");
-                    }
-                }
-            }
-
-            if (useRouteOptionsConstraintMap)
-            {
-                var keyTypes = GetKeysTypes(requestType);
-                customPattern = MapKeyTypesInPattern(keysCount, patternAttribute.Pattern, keyTypes);
-            }
-
-
-            return customPattern;
-        }
-
-        var pliralizedTag = GetPluralizedTag(requestType);
-        var version = GetVersion(requestType);
-
-        var pattern = !string.IsNullOrWhiteSpace(version)
-            ? string.Concat(version, "/", pliralizedTag)
-            : pliralizedTag;
-
-        if (isKeyRequest)
-        {
-            var keysCount = GetKeysCount(requestType);
-            var keyTypes = GetKeysTypes(requestType);
-            pattern = keyTypes.Length == 1
-                ? string.Concat(pattern, "/{key}")
-                : string.Concat(pattern, "/",
-                    string.Join("/", Enumerable.Range(1, keysCount).Select(c => $"{{key{c}}}")));
-
-            if (useRouteOptionsConstraintMap)
-            {
-                pattern = MapKeyTypesInPattern(keysCount, pattern, keyTypes);
-            }
-        }
-
-        var suffix = GetSuffix(requestType);
-
-        if (!string.IsNullOrWhiteSpace(suffix))
-        {
-            pattern = string.Concat(pattern, "/", suffix);
-        }
-
-        if (!string.IsNullOrWhiteSpace(basePath))
-        {
-            pattern = string.Join("/", basePath, pattern);
-        }
-
-        return pattern;
+        var keys = GetKeyRequestInterface(requestType)?.GenericTypeArguments ?? Type.EmptyTypes;
+        var pattern = GetRoute(requestType, basePath, keys.Length).Pattern;
+        return useRouteOptionsConstraintMap && keys.Length != 0
+            ? MapKeyTypesInPattern(pattern, keys) : pattern;
     }
 
-    private static string MapKeyTypesInPattern(int keysCount, string pattern, Type[] keyTypes)
+    private static (string Tag, string PluralizedTag, string Version, string? Suffix, string Pattern)
+        GetRoute(Type requestType, string? basePath, int keyCount)
     {
-        if (keysCount == 1)
+        var customPattern = requestType.GetCustomAttribute<PatternAttribute>()?.Pattern;
+        var suffixAttribute = requestType.GetCustomAttribute<SuffixAttribute>();
+        if (customPattern is not null && suffixAttribute is not null)
+            throw new Exception("Suffix can't be specified when a custom pattern is provided.");
+
+        var parts = RemoveKeywordsAndSplitToKebab(requestType.Name).Split('-');
+        var customTag = requestType.GetCustomAttribute<TagAttribute>()?.Tag;
+        var tag = string.IsNullOrWhiteSpace(customTag) ? parts[0] : SplitPascalCaseToKebab(customTag);
+        var pluralizedTag = string.IsNullOrWhiteSpace(customTag)
+            ? SplitPascalCaseToKebab(Pluralizer.Pluralize(tag)) : tag;
+        var version = GetVersion(requestType);
+        var suffix = suffixAttribute is null ? GetSuffix(parts, pluralizedTag) : suffixAttribute.Suffix;
+
+        if (customPattern is not null)
         {
-            pattern = pattern.Replace("{key}", $"{{key{MapKeyTypeToRouteOptionsConstraint(keyTypes[0])}}}");
+            for (var i = 1; i <= keyCount; i++)
+            {
+                var placeholder = keyCount == 1 ? "{key}" : $"{{key{i}}}";
+                if (!customPattern.Contains(placeholder))
+                    throw new Exception($"Custom pattern must contain '{placeholder}'.");
+            }
+
+            return (tag, pluralizedTag, version, suffix, customPattern);
+        }
+
+        var path = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(basePath))
+            path.Append(basePath.TrimEnd('/')).Append('/');
+        path.Append(version).Append('/').Append(pluralizedTag);
+        if (keyCount == 1)
+        {
+            path.Append("/{key}");
         }
         else
         {
-            for (var i = 1; i < keysCount + 1; i++)
-            {
-                pattern = pattern.Replace($"{{key{i}}}", $"{{key{i}{MapKeyTypeToRouteOptionsConstraint(keyTypes[i - 1])}}}");
+            for (var i = 1; i <= keyCount; i++)
+                path.Append("/{key").Append(i).Append('}');
+        }
+        if (!string.IsNullOrWhiteSpace(suffix))
+            path.Append('/').Append(suffix);
 
-            }
+        return (tag, pluralizedTag, version, suffix, path.ToString());
+    }
+
+    private static string MapKeyTypesInPattern(string pattern, Type[] keyTypes)
+    {
+        for (var i = 0; i < keyTypes.Length; i++)
+        {
+            var constraint = MapKeyTypeToRouteOptionsConstraint(keyTypes[i]);
+            if (constraint.Length == 0) continue;
+            var name = keyTypes.Length == 1 ? "key" : $"key{i + 1}";
+            pattern = pattern.Replace($"{{{name}}}", $"{{{name}{constraint}}}");
         }
 
         return pattern;
     }
 
-    private static string? GetSuffix(Type requestType)
+    private static string? GetSuffix(string[] parts, string pluralizedTag)
     {
-        var patternAttribute = requestType.GetCustomAttribute<PatternAttribute>();
-        var suffix = requestType.GetCustomAttribute<SuffixAttribute>();
+        if (parts.Length < 2) return null;
+        if (!pluralizedTag.Contains('-')) return string.Join("-", parts, 1, parts.Length - 1);
 
-        if (patternAttribute is not null && suffix is not null)
+        var tag = pluralizedTag.Split('-');
+        var skip = 1;
+        if (tag.Length > 1 && tag.Length <= parts.Length &&
+            parts.AsSpan(0, tag.Length - 1).SequenceEqual(tag.AsSpan(0, tag.Length - 1)))
         {
-            throw new Exception("Suffix can't be specified when a custom pattern is provided.");
+            var last = parts[tag.Length - 1];
+            if (tag[^1] == last || tag[^1] == Pluralizer.Pluralize(last))
+                skip = tag.Length;
         }
 
-        if (suffix != null)
-        {
-            return suffix.Suffix;
-        }
-
-        var pliralizedTag = GetPluralizedTag(requestType);
-        var splitedRequestName = RemoveKeywordsAndSplitToKebab(requestType.Name).Split("-");
-        if (splitedRequestName.Length > 1)
-        {
-            var suffixFromType = string.Join("-", splitedRequestName);
-            var originTag = GetTag(requestType);
-            if (suffixFromType.StartsWith(pliralizedTag) ||
-                suffixFromType.StartsWith(originTag) ||
-                ((pliralizedTag.EndsWith("s") && suffixFromType.StartsWith(pliralizedTag[..1])) ||
-                 pliralizedTag.EndsWith("es")) && suffixFromType.StartsWith(pliralizedTag[..2]))
-            {
-                var segmentsInTag = pliralizedTag.Split("-").Length;
-                suffixFromType = string.Join("-", splitedRequestName[segmentsInTag..]);
-            }
-            else
-            {
-                suffixFromType = string.Join("-", splitedRequestName[1..]);
-            }
-
-            return suffixFromType;
-        }
-
-        return null;
+        return string.Join("-", parts, skip, parts.Length - skip);
     }
 
     private static readonly FrozenSet<Type> KeyRequestInterfaces = new HashSet<Type>
@@ -307,7 +257,10 @@ public class RequestInfo
     }.ToFrozenSet();
 
     internal static Type? GetKeyRequestInterface(Type requestType) =>
-        requestType.GetInterfaces().FirstOrDefault(i =>
+        FindKeyInterface(requestType.GetInterfaces());
+
+    private static Type? FindKeyInterface(Type[] interfaces) =>
+        Array.Find(interfaces, static i =>
             i.IsGenericType && KeyRequestInterfaces.Contains(i.GetGenericTypeDefinition()));
 
     public static bool GetIsKeyRequest(Type requestType) => GetKeyRequestInterface(requestType) is not null;
@@ -320,20 +273,6 @@ public class RequestInfo
     {
         return GetKeyRequestInterface(requestType)?.GenericTypeArguments ?? throw new Exception(
             $"Invalid generic arguments for type {requestType.Name}. Type must implement IKeyRequest<> interface.");
-    }
-
-    private static string GetPluralizedTag(Type requestType)
-    {
-        var attribute = requestType.GetCustomAttribute<TagAttribute>();
-        var tag = attribute?.Tag;
-        if (!string.IsNullOrWhiteSpace(tag))
-        {
-            return SplitPascalCaseToKebab(tag);
-        }
-
-        var requestNameToKebab = RemoveKeywordsAndSplitToKebab(requestType.Name);
-        tag = requestNameToKebab.Split("-").First();
-        return SplitPascalCaseToKebab(Pluralizer.Pluralize(tag));
     }
 
     private static string RemoveKeywordsAndSplitToKebab(string name)
@@ -381,9 +320,10 @@ public class RequestInfo
 
     private static string RemoveActionName(string name)
     {
-        foreach (var kvp in ActionNamesMaps.Where(kvp => name.StartsWith(kvp.Key, StringComparison.OrdinalIgnoreCase)))
+        foreach (var kvp in ActionNamesMaps)
         {
-            return name[kvp.Key.Length..];
+            if (name.StartsWith(kvp.Key, StringComparison.OrdinalIgnoreCase))
+                return name[kvp.Key.Length..];
         }
 
         return name;
@@ -397,7 +337,7 @@ public class RequestInfo
             return methodAttribute.MethodType;
         }
 
-        var typeValue = MethodType.Get;
+        var typeValue = typeof(IStreamRequest).IsAssignableFrom(requestType) ? MethodType.Post : MethodType.Get;
         foreach (var kvp in ActionNamesMaps)
         {
             if (requestType.Name.StartsWith(kvp.Key, StringComparison.OrdinalIgnoreCase))
@@ -441,16 +381,13 @@ public class RequestInfo
             ["drop"] = MethodType.Delete
         }.ToFrozenDictionary(StringComparer.InvariantCultureIgnoreCase);
 
-    public static Type GetResponseType(Type requestType)
-    {
-        var requestInterface = requestType
-            .GetInterfaces()
-            .FirstOrDefault(i =>
-                i.IsGenericType &&
-                i.GetGenericTypeDefinition() == typeof(IRequest<>));
+    public static Type GetResponseType(Type requestType) =>
+        FindResponseType(requestType.GetInterfaces()) ??
+        throw new ArgumentException($"{nameof(requestType)} must implement IRequest<T>", nameof(requestType));
 
-        return requestInterface!.GetGenericArguments()[0];
-    }
+    private static Type? FindResponseType(Type[] interfaces) =>
+        Array.Find(interfaces, static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>))
+            ?.GenericTypeArguments[0];
 
     // see https://github.com/dotnet/aspnetcore/blob/c5f8422073be4a98c9cf3f75c58f9a0d59fdf073/src/Http/Routing/src/RouteOptions.cs#L102
     private static readonly FrozenDictionary<Type, string> RouteOptionsConstraintMap = new Dictionary<Type, string>

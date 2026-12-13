@@ -12,7 +12,7 @@ internal static class OpenApiParameterGenerator
     public static IList<OpenApiParameter> GenerateFromType(Type type, string prefix = "")
     {
         var parameters = new List<OpenApiParameter>();
-        GenerateRecursive(type, prefix, parameters);
+        GenerateRecursive(type, prefix, parameters, [], new NullabilityInfoContext());
         return parameters;
     }
 
@@ -28,63 +28,70 @@ internal static class OpenApiParameterGenerator
         }
 
         var keyProperties = KeyRequestProperties.GetNames(requestType);
+        var jsonNames = serializerOptions.GetTypeInfo(requestType).Properties
+            .Where(property => property.AttributeProvider is PropertyInfo member && keyProperties.Contains(member.Name))
+            .Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
         foreach (var (contentType, mediaType) in operation.RequestBody.Content)
         {
-            var schema = mediaType.Schema;
-            if (schema is OpenApiSchemaReference reference)
+            if (mediaType.Schema is not { } schema) continue;
+            var names = contentType == "application/json" ? jsonNames : jsonNames.Union(keyProperties).ToHashSet();
+            // Multipart forms combine the file and DTO schemas using allOf.
+            if (schema is OpenApiSchema { AllOf.Count: > 0 } form)
             {
-                // ASP.NET may leave the reference unbound until after operation transformers run.
-                schema = reference.Target;
-                if (schema is null && reference.Reference.Id is { } id &&
-                    document?.Components?.Schemas is { } schemas)
-                {
-                    schemas.TryGetValue(id, out schema);
-                }
+                var copy = (OpenApiSchema)form.CreateShallowCopy();
+                copy.AllOf = form.AllOf.Select(part => WithoutKeys(part, names, document)).ToList();
+                mediaType.Schema = copy;
             }
-
-            if (schema is not OpenApiSchema { Properties: { } properties } source)
+            else
             {
-                continue;
+                mediaType.Schema = WithoutKeys(schema, names, document);
             }
-
-            var names = contentType == "application/json"
-                ? serializerOptions.GetTypeInfo(requestType).Properties
-                    .Where(property => property.AttributeProvider is PropertyInfo member && keyProperties.Contains(member.Name))
-                    .Select(property => property.Name)
-                : keyProperties;
-            var namesToRemove = names.Where(properties.ContainsKey).ToArray();
-            if (namesToRemove.Length == 0)
-            {
-                continue;
-            }
-
-            // Keep the component intact for any responses or other uses of the DTO.
-            var bodySchema = (OpenApiSchema)source.CreateShallowCopy();
-            var bodyProperties = new Dictionary<string, IOpenApiSchema>(properties);
-            bodySchema.Properties = bodyProperties;
-            bodySchema.Required = source.Required?.ToHashSet();
-            foreach (var name in namesToRemove)
-            {
-                bodyProperties.Remove(name);
-                bodySchema.Required?.Remove(name);
-            }
-
-            mediaType.Schema = bodySchema;
         }
     }
 
-    private static void GenerateRecursive(Type type, string prefix, IList<OpenApiParameter> parameters)
+    private static IOpenApiSchema WithoutKeys(IOpenApiSchema schema, HashSet<string> names, OpenApiDocument? document)
     {
+        IOpenApiSchema? resolved = schema;
+        if (schema is OpenApiSchemaReference reference)
+        {
+            // ASP.NET may leave the reference unbound until after operation transformers run.
+            resolved = reference.Target;
+            if (resolved is null && reference.Reference.Id is { } id && document?.Components?.Schemas is { } schemas)
+                schemas.TryGetValue(id, out resolved);
+        }
+
+        if (resolved is not OpenApiSchema { Properties: { } properties } source || !names.Any(properties.ContainsKey))
+            return schema;
+
+        // Keep the component intact for responses and other uses of the DTO.
+        var body = (OpenApiSchema)source.CreateShallowCopy();
+        body.Properties = new Dictionary<string, IOpenApiSchema>(properties);
+        body.Required = source.Required?.ToHashSet();
+        foreach (var name in names)
+        {
+            body.Properties.Remove(name);
+            body.Required?.Remove(name);
+        }
+
+        return body;
+    }
+
+    private static void GenerateRecursive(Type type, string prefix, IList<OpenApiParameter> parameters,
+        HashSet<Type> path, NullabilityInfoContext nullability)
+    {
+        if (!path.Add(type)) return;
         var keyProperties = KeyRequestProperties.GetNames(type);
         foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (keyProperties.Contains(prop.Name))
+            if (keyProperties.Contains(prop.Name) || prop.GetIndexParameters().Length != 0)
             {
                 continue;
             }
 
             var name = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
-            var isNullable = IsNullable(prop);
+            var isNullable = nullability.Create(prop).ReadState == NullabilityState.Nullable;
             var propType = prop.PropertyType;
             var actualType = Nullable.GetUnderlyingType(propType) ?? propType;
 
@@ -119,28 +126,9 @@ internal static class OpenApiParameterGenerator
                     }
                 });
             }
-            else if (actualType.IsArray)
+            else if (actualType.IsArray || (typeof(IEnumerable).IsAssignableFrom(actualType) && actualType.IsGenericType))
             {
-                var itemType = actualType.GetElementType()!;
-                var actualItemType = Nullable.GetUnderlyingType(itemType) ?? itemType;
-
-                parameters.Add(new OpenApiParameter
-                {
-                    Name = name,
-                    In = ParameterLocation.Query,
-                    Required = !isNullable,
-                    Schema = new OpenApiSchema
-                    {
-                        Type = JsonSchemaType.Array,
-                        Items = CreateItemSchema(actualItemType)
-                    },
-                    Style = ParameterStyle.Form,
-                    Explode = true
-                });
-            }
-            else if (typeof(IEnumerable).IsAssignableFrom(actualType) && actualType.IsGenericType)
-            {
-                var itemType = actualType.GetGenericArguments()[0];
+                var itemType = actualType.IsArray ? actualType.GetElementType()! : actualType.GetGenericArguments()[0];
                 var actualItemType = Nullable.GetUnderlyingType(itemType) ?? itemType;
 
                 parameters.Add(new OpenApiParameter
@@ -159,14 +147,15 @@ internal static class OpenApiParameterGenerator
 
                 if (IsComplexType(actualItemType))
                 {
-                    GenerateRecursive(actualItemType, $"{name}[]", parameters);
+                    GenerateRecursive(actualItemType, $"{name}[]", parameters, path, nullability);
                 }
             }
             else if (IsComplexType(actualType))
             {
-                GenerateRecursive(actualType, name, parameters);
+                GenerateRecursive(actualType, name, parameters, path, nullability);
             }
         }
+        path.Remove(type);
     }
 
     private static OpenApiSchema CreateItemSchema(Type type)
@@ -210,13 +199,6 @@ internal static class OpenApiParameterGenerator
             var t when t == typeof(bool) => JsonSchemaType.Boolean,
             _ => JsonSchemaType.String
         };
-    }
-
-    private static bool IsNullable(PropertyInfo prop)
-    {
-        var nullabilityContext = new NullabilityInfoContext();
-        var nullabilityInfo = nullabilityContext.Create(prop);
-        return nullabilityInfo.ReadState == NullabilityState.Nullable;
     }
 
     private static string? MapToOpenApiFormat(Type type)

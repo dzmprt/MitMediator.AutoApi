@@ -19,7 +19,8 @@ public static class TypeFactory
         return typeBuilder.CreateTypeInfo();
     }
 
-    public static Type CreateApiRequestType(string name, int keysCount, bool isFileRequest = false)
+    public static Type CreateApiRequestType(string name, int keysCount, bool isFileRequest = false,
+        MethodType? method = null)
     {
         if (keysCount is < 0 or > 7)
         {
@@ -59,6 +60,12 @@ public static class TypeFactory
                 isFileRequest ? typeof(FileRequest) : baseType);
 
         typeBuilder.AddInterfaceImplementation(typeof(IRequest<int>));
+        if (method.HasValue)
+        {
+            typeBuilder.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(MethodAttribute).GetConstructor([typeof(MethodType)])!, [method.Value]));
+        }
+
         typeBuilder.SetCustomAttribute(
             new CustomAttributeBuilder(
                 typeof(TagAttribute).GetConstructor([typeof(string)])!,

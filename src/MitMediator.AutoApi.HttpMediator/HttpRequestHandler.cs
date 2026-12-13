@@ -1,9 +1,5 @@
 using System.Net.Http.Headers;
-using System.Reflection;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using MitMediator.AutoApi.Abstractions;
 using MitMediator.AutoApi.HttpMediator.Extensions;
@@ -12,9 +8,6 @@ namespace MitMediator.AutoApi.HttpMediator;
 
 internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHandler<TRequest, TResponse> where TRequest : IRequest<TResponse>
 {
-    private static readonly JsonSerializerOptions RequestSerializerOptions = CreateRequestSerializerOptions();
-    private static readonly JsonSerializerOptions SerializerOptions = CreateSerializerOptions();
-
     private readonly IServiceProvider _serviceProvider;
     
     private readonly string? _baseUrl;
@@ -30,8 +23,8 @@ internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHa
     
     public async ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken)
     {
-        var requestUrl = HttpRequestsHelper.GetUrl(request, _baseUrl);
-        var requestInfo = RequestInfoCache.Get(typeof(TRequest));
+        var requestInfo = RequestInfoCache.Get(typeof(TRequest), _baseUrl);
+        var requestUrl = HttpRequestsHelper.GetUrl(request, requestInfo);
         using var httpRequest = CreateHttpRequest(request, requestUrl, requestInfo.MethodType);
         var httpHeaderInjectors = _serviceProvider
             .GetServices<IHttpHeaderInjector<TRequest, TResponse>>();
@@ -54,11 +47,11 @@ internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHa
             var convertedResponse = await ConvertResponseAsync(response, cancellationToken);
             if (typeof(TResponse) == typeof(Stream) || typeof(TResponse) == typeof(FileStreamResponse))
             {
-                return convertedResponse.Item1;
+                return convertedResponse;
             }
 
             response.Dispose();
-            return convertedResponse.Item1;
+            return convertedResponse;
         }
         catch
         {
@@ -83,7 +76,19 @@ internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHa
 
         if (method == HttpMethod.Post || method == HttpMethod.Put)
         {
-            if (request is IFileRequest fileRequest)
+            if (request is IStreamRequest upload)
+            {
+                var fileName = upload.GetFileName();
+                var content = new StreamContent(upload.GetFileStream());
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                if (fileName is not null)
+                    content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+                    {
+                        FileNameStar = fileName
+                    };
+                httpRequest.Content = content;
+            }
+            else if (request is IFileRequest fileRequest)
             {
                 var form = new MultipartFormDataContent();
                 httpRequest.Content = form;
@@ -103,17 +108,16 @@ internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHa
             }
             else
             {
-                httpRequest.Content = new StringContent(
-                    JsonSerializer.Serialize(request, RequestSerializerOptions),
-                    Encoding.UTF8,
-                    "application/json");
+                httpRequest.Content = new ByteArrayContent(
+                    JsonSerializer.SerializeToUtf8Bytes(request, HttpSerializerOptions.Request));
+                httpRequest.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json", "utf-8");
             }
         }
 
         return httpRequest;
     }
     
-    private static async ValueTask<(TResponse, HttpResponseHeaders responseHeaders)> ConvertResponseAsync(
+    private static async ValueTask<TResponse> ConvertResponseAsync(
         HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (!response.IsSuccessStatusCode)
@@ -125,80 +129,41 @@ internal sealed class HttpRequestHandler<TRequest, TResponse> : IClientRequestHa
         if (typeof(TResponse) == typeof(byte[]))
         {
             var result = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            return ((TResponse)(object)result, response.Headers);
+            return (TResponse)(object)result;
         }
         if (typeof(TResponse) == typeof(FileResponse))
         {
             var data = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            var fileName = response.Content.Headers.ContentDisposition?.FileName ?? string.Empty;
+            var fileName = GetFileName(response.Content.Headers.ContentDisposition);
             var result = new FileResponse(data, fileName);
-            return ((TResponse)(object)result, response.Headers);
+            return (TResponse)(object)result;
         }
         if (typeof(TResponse) == typeof(Stream))
         {
             var result = new HttpResponseStream(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
                 response);
-            return ((TResponse)(object)result, response.Headers);
+            return (TResponse)(object)result;
         }
         if (typeof(TResponse) == typeof(FileStreamResponse))
         {
-            var fileName = response.Content.Headers.ContentDisposition?.FileName ?? string.Empty;
+            var fileName = GetFileName(response.Content.Headers.ContentDisposition);
             var result = new FileStreamResponse(new HttpResponseStream(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
                 response), fileName);
-            return ((TResponse)(object)result, response.Headers);
+            return (TResponse)(object)result;
         }
-        var content = await response.Content.ReadAsStringAsync(cancellationToken);
         if (typeof(TResponse) == typeof(string) &&
             response.Content.Headers.ContentType?.MediaType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true)
         {
-            return ((TResponse)(object)content, response.Headers);
+            return (TResponse)(object)await response.Content.ReadAsStringAsync(cancellationToken);
         }
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return (default, response.Headers);
-        }
-        var responseModel = JsonSerializer.Deserialize<TResponse>(content, SerializerOptions)!;
-        return (responseModel, response.Headers);
+
+        return await JsonResponseReader.ReadAsync<TResponse>(response.Content, cancellationToken);
     }
 
-    private static JsonSerializerOptions CreateSerializerOptions()
+    private static string GetFileName(ContentDispositionHeaderValue? disposition)
     {
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            TypeInfoResolver = new PrivateSetterResolver()
-        };
-        options.Converters.Add(new JsonStringEnumConverter());
-        return options;
-    }
-
-    private static JsonSerializerOptions CreateRequestSerializerOptions()
-    {
-        var resolver = new DefaultJsonTypeInfoResolver();
-        resolver.Modifiers.Add(typeInfo =>
-        {
-            if (typeInfo.Kind != JsonTypeInfoKind.Object)
-            {
-                return;
-            }
-
-            var keyPropertyNames = KeyRequestProperties.GetNames(typeInfo.Type);
-
-            foreach (var property in typeInfo.Properties)
-            {
-                if (property.AttributeProvider is PropertyInfo propertyInfo &&
-                    keyPropertyNames.Contains(propertyInfo.Name))
-                {
-                    property.ShouldSerialize = static (_, _) => false;
-                }
-            }
-        });
-
-        return new JsonSerializerOptions
-        {
-            TypeInfoResolver = resolver
-        };
+        return disposition?.FileNameStar ?? disposition?.FileName?.Trim('"') ?? string.Empty;
     }
 }

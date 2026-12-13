@@ -6,6 +6,69 @@ namespace MitMediator.AutoApi.Abstractions.Tests;
 
 public class RequestInfoTests
 {
+    private sealed class UpdateAvatarCommand : FileRequest, IRequest;
+    private sealed class CreateAvatarCommand : FileRequest, IRequest;
+
+    [Version("v2")]
+    [Tag("CustomerOrders")]
+    private sealed class GetCustomerOrderHistoryQuery : KeyRequest<string, Guid>, IRequest<int>;
+
+    [Fact]
+    public void RouteMetadata_PreservesMixedKeyConstraintsAndMultiWordSuffix()
+    {
+        var type = typeof(GetCustomerOrderHistoryQuery);
+        var info = new RequestInfo(type, "api/");
+        Assert.Equal("history", info.Suffix);
+        Assert.Equal("api/v2/customer-orders/{key1}/{key2}/history", info.Pattern);
+        Assert.Equal("api/v2/customer-orders/{key1}/{key2:guid}/history", info.PatternWithTypesOfRoutParams);
+        Assert.Equal(info.Pattern, RequestInfo.GetPattern(type, "api/"));
+        Assert.Equal(info.PatternWithTypesOfRoutParams, RequestInfo.GetPattern(type, "api/", true));
+    }
+
+    [Fact]
+    public void Multipart_InferredPutBecomesPostAndCreateKeepsCreatedStatus()
+    {
+        Assert.Equal(MethodType.Post, new RequestInfo(typeof(UpdateAvatarCommand)).MethodType);
+        Assert.Equal(MethodType.PostCreate, new RequestInfo(typeof(CreateAvatarCommand)).MethodType);
+    }
+
+    [Fact]
+    public void Discovery_ScansEachAssemblyOnceAndSkipsNestedAndOpenGenericRequests()
+    {
+        var assembly = typeof(DiscoveryQuery).Assembly;
+        var discovered = RequestHelper.GetRequestsInfos([assembly, assembly], "api").ToArray();
+        var info = Assert.Single(discovered, item => item.RequestType == typeof(DiscoveryQuery));
+        Assert.Equal("api/v3/catalog-items", info.Pattern);
+        Assert.Equal("Visible catalog", info.Description);
+        Assert.DoesNotContain(discovered, item => item.RequestType == typeof(GetUserRequest)
+            || item.RequestType == typeof(GenericQuery<>) || item.RequestType == typeof(AbstractQuery));
+    }
+
+    [Tag("CustomerOrderItems")]
+    private sealed class GetCustomReportQuery : IRequest<string> { }
+
+    [Fact]
+    public void LongerUnrelatedTag_PreservesActionSuffix()
+    {
+        Assert.Equal("v1/customer-order-items/report", RequestInfo.GetPattern(typeof(GetCustomReportQuery)));
+    }
+
+    [Pattern("pairs/{key10}/{key2}")]
+    private sealed class InvalidPairQuery : KeyRequest<int, int>, IRequest<string> { }
+
+    [Fact]
+    public void MultiKeyPattern_MustContainCompletePlaceholders()
+    {
+        var error = Assert.Throws<Exception>(() => new RequestInfo(typeof(InvalidPairQuery)));
+        Assert.Contains("{key1}", error.Message);
+    }
+
+    [Fact]
+    public void BasePathWithTrailingSlash_DoesNotDuplicateSeparator()
+    {
+        Assert.Equal("api/v1/books", RequestInfo.GetPattern(typeof(AddBookRequest), "api/"));
+    }
+
     [Fact]
     public void KeyRequestBaseClass_DoesNotSerializeRouteKey()
     {
@@ -284,3 +347,10 @@ public class RequestInfoTests
         };
     }
 }
+
+[Tag("CatalogItems")]
+[Version("v3")]
+[Description("Visible catalog")]
+public sealed class DiscoveryQuery : IRequest<int>;
+public sealed class GenericQuery<T> : IRequest<T>;
+public abstract class AbstractQuery : IRequest<int>;

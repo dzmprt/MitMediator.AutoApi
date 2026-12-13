@@ -1,5 +1,3 @@
-﻿// See https://aka.ms/new-console-template for more information
-
 using BooksCatalog.Application.UseCase.Books.Commands.CreateBook;
 using BooksCatalog.Application.UseCase.Books.Commands.DeleteBook;
 using BooksCatalog.Application.UseCase.Books.Commands.UpdateBook;
@@ -13,12 +11,13 @@ using MitMediator.AutoApi.HttpMediator;
 var baseApiUrl = "api";
 var httpClientName = "baseHttpClient";
 var serviceCollection = new ServiceCollection();
-serviceCollection.AddHttpClient(httpClientName, client => { client.BaseAddress = new Uri("https://localhost:7127/"); });
+serviceCollection.AddHttpClient(httpClientName, client => { client.BaseAddress = new Uri(args.FirstOrDefault() ?? "https://localhost:7127/"); });
 serviceCollection.AddScoped(typeof(IHttpHeaderInjector<,>), typeof(AuthorizationHeaderInjection<,>));
 serviceCollection.AddScoped<IClientMediator, HttpMediator>(c => new HttpMediator(c, baseApiUrl, httpClientName));
 
-var provider = serviceCollection.BuildServiceProvider();
-var httpMediator = provider.GetRequiredService<IClientMediator>();
+await using var provider = serviceCollection.BuildServiceProvider();
+await using var scope = provider.CreateAsyncScope();
+var httpMediator = scope.ServiceProvider.GetRequiredService<IClientMediator>();
 
 while (true)
 {
@@ -27,33 +26,39 @@ while (true)
     Console.WriteLine("2. Show book by id");
     Console.WriteLine("3. Delete book by id");
     Console.WriteLine("4. Change book title by id");
-    Console.WriteLine("5. Add bew book");
+    Console.WriteLine("5. Add new book");
     Console.WriteLine("0. Exit");
     Console.Write("> ");
     var input = Console.ReadLine();
-    if (int.TryParse(input, out int command))
+    if (input is null or "0") break;
+
+    try
     {
-        switch (command)
+        switch (input)
         {
-            case 1:
+            case "1":
                 await ShowAllBooks();
                 break;
-            case 2:
+            case "2":
                 await ShowBookById();
                 break;
-            case 3:
+            case "3":
                 await DeleteBookById();
                 break;
-            case 4:
+            case "4":
                 await ChangeBookTitleById();
                 break;
-            case 5:
+            case "5":
                 await CreateNewBook();
                 break;
-            case 0:
-                System.Environment.Exit(0);
+            default:
+                Console.WriteLine("Enter a number from 0 to 5.");
                 break;
         }
+    }
+    catch (HttpRequestException ex)
+    {
+        Console.Error.WriteLine($"Request failed ({ex.StatusCode}): {ex.Message}");
     }
 }
 

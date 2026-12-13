@@ -9,6 +9,15 @@ using Xunit;
 public class FileRequestTests
 {
     [Fact]
+    public async Task ReadingBeforeSetFile_ReportsMissingFile()
+    {
+        var request = new FileRequest();
+        Assert.Throws<InvalidOperationException>(request.GetFileStream);
+        Assert.Throws<InvalidOperationException>(request.GetFileName);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => request.ReadToEndAsync(default));
+    }
+
+    [Fact]
     public async Task ReadToEndAsync_ReturnsCorrectBytes()
     {
         // Arrange
@@ -73,9 +82,67 @@ public class FileRequestTests
         Assert.Equal(content, result);
     }
 
+    [Fact]
+    public async Task ReadToEndAsync_CombinesShortReadsAndReturnsIndependentArray()
+    {
+        byte[] content = [1, 2, 3, 4, 5];
+        using var source = new ShortReadStream(content) { Position = 2 };
+        var response = new FileStreamResponse(source, "test.bin");
+
+        var result = await response.ReadToEndAsync(default);
+
+        Assert.Equal(content, result);
+        Assert.NotSame(content, result);
+        Assert.Equal(content.Length, source.Position);
+    }
+
+    [Fact]
+    public async Task ReadToEndAsync_EmptyStreamReturnsEmptyArray()
+    {
+        using var source = new MemoryStream();
+        var request = new FileRequest();
+        request.SetFile(source, "empty.bin");
+        Assert.Empty(await request.ReadToEndAsync(default));
+    }
+
+    [Fact]
+    public async Task ReadToEndAsync_TruncatedStreamThrowsInsteadOfReturningPartialBuffer()
+    {
+        using var source = new TruncatedStream([1, 2, 3]);
+        var request = new FileRequest();
+        request.SetFile(source, "truncated.bin");
+        await Assert.ThrowsAsync<EndOfStreamException>(() => request.ReadToEndAsync(default));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadToEndAsync_PreCancelledDoesNotConsumeOrRewindStream(bool seekable)
+    {
+        using MemoryStream source = seekable ? new MemoryStream([1, 2, 3]) : new NonSeekableStream([1, 2, 3]);
+        Assert.Equal(1, source.ReadByte());
+        var response = new FileStreamResponse(source, "test.bin");
+        var token = new CancellationToken(canceled: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => response.ReadToEndAsync(token));
+        Assert.Equal(2, source.ReadByte());
+    }
+
+    private sealed class ShortReadStream(byte[] data) : MemoryStream(data)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => base.ReadAsync(buffer[..Math.Min(2, buffer.Length)], cancellationToken);
+    }
+
+    private sealed class TruncatedStream(byte[] data) : MemoryStream(data)
+    {
+        public override long Length => base.Length + 1;
+    }
+
     private sealed class NonSeekableStream(byte[] buffer) : MemoryStream(buffer)
     {
         public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
 
         public override long Position
         {

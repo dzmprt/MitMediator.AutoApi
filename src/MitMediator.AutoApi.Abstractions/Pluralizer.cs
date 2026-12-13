@@ -2,7 +2,8 @@ namespace MitMediator.AutoApi.Abstractions;
 
 internal static class Pluralizer
 {
-    internal static string Pluralize(string singular)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(singular))]
+    internal static string? Pluralize(string? singular)
     {
         if (string.IsNullOrEmpty(singular))
             return singular;
@@ -97,7 +98,7 @@ internal static class Pluralizer
         return singular + "s";
     }
     
-    internal static bool IsPlural(string word)
+    internal static bool IsPlural(string? word)
     {
         if (string.IsNullOrWhiteSpace(word))
             return false;

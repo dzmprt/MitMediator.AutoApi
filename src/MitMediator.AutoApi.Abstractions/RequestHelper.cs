@@ -6,11 +6,17 @@ public static class RequestHelper
 {
     public static IEnumerable<RequestInfo> GetRequestsInfos(Assembly[] assemblies, string? baseUrl = null)
     {
-        var interfaceType = typeof(IRequest<>);
-        var types =  assemblies.SelectMany(a => a.GetTypes())
-            .Where(t => t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == interfaceType)
-                        && t is { IsAbstract: false, IsPublic: true });
-        
-        return types.Select(type => new RequestInfo(type, baseUrl)).ToList();
+        var requests = new List<RequestInfo>();
+        foreach (var assembly in assemblies.Distinct())
+        {
+            foreach (var type in assembly.GetTypes())
+            {
+                if (type is { IsAbstract: false, IsPublic: true, ContainsGenericParameters: false } &&
+                    RequestInfo.TryCreate(type, baseUrl) is { } info)
+                    requests.Add(info);
+            }
+        }
+
+        return requests;
     }
 }

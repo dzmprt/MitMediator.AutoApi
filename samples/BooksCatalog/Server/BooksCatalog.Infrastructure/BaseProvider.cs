@@ -36,7 +36,7 @@ public class BaseProvider<TEntity> : IBaseProvider<TEntity> where TEntity : clas
 
     public async ValueTask<int> CountAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
+        var query = DbSet.AsNoTracking();
         if (predicate is not null)
         {
             query = query.Where(predicate);
@@ -48,7 +48,7 @@ public class BaseProvider<TEntity> : IBaseProvider<TEntity> where TEntity : clas
     /// <inheritdoc/>
     public async ValueTask<TEntity[]> SearchAsync<TKey>(Expression<Func<TEntity, bool>>? predicate, Expression<Func<TEntity, TKey>>? orderBy, int? limit, int? offset, CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
+        var query = DbSet.AsNoTracking();
         if (predicate is not null)
         {
             query = query.Where(predicate);
@@ -76,7 +76,7 @@ public class BaseProvider<TEntity> : IBaseProvider<TEntity> where TEntity : clas
     /// <inheritdoc/>
     public async ValueTask<TEntity[]> GetAllAsync(CancellationToken cancellationToken)
     {
-        return await DbSet.ToArrayAsync(cancellationToken);
+        return await DbSet.AsNoTracking().ToArrayAsync(cancellationToken);
     }
 
     /// <inheritdoc/>

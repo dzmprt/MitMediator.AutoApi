@@ -10,9 +10,10 @@ namespace MitMediator.AutoApi.HttpMediator;
 
 public static class HttpQueryStringsExtensions
 {
+    private const int MaxDepth = 64;
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
 
-    public static string ToQueryString(this object obj)
+    public static string ToQueryString(this object? obj)
     {
         var query = new StringBuilder();
         foreach (var field in GetFields(obj, "", asForm: false, keepDefault: false))
@@ -26,16 +27,19 @@ public static class HttpQueryStringsExtensions
         return query.ToString();
     }
 
-    internal static IEnumerable<KeyValuePair<string, string>> GetFormFields(this object obj) =>
+    internal static IEnumerable<KeyValuePair<string, string>> GetFormFields(this object? obj) =>
         GetFields(obj, "", asForm: true, keepDefault: true);
 
     private static IEnumerable<KeyValuePair<string, string>> GetFields(
-        object? obj, string prefix, bool asForm, bool keepDefault)
+        object? obj, string prefix, bool asForm, bool keepDefault, int depth = 0)
     {
         if (obj is null)
         {
             yield break;
         }
+
+        if (depth > MaxDepth)
+            throw new InvalidOperationException("Request nesting is too deep or contains a cycle.");
 
         var type = obj.GetType();
         if (IsSimple(type))
@@ -50,13 +54,26 @@ public static class HttpQueryStringsExtensions
 
         if (obj is IEnumerable items)
         {
+            var elementType = type.IsArray ? type.GetElementType() :
+                type.IsGenericType ? type.GetGenericArguments()[0] : null;
+            var nullableItems = elementType is not null && Nullable.GetUnderlyingType(elementType) is not null;
             var index = 0;
             foreach (var item in items)
             {
-                var name = asForm ? $"{prefix}[{index}]" : prefix;
-                foreach (var field in GetFields(item, name, asForm, keepDefault: true))
+                var simple = item is not null && IsSimple(item.GetType());
+                var name = asForm || (item is not null && !simple) ? $"{prefix}[{index}]" : prefix;
+                if (item is null)
                 {
-                    yield return field;
+                    if (nullableItems) yield return new(name, string.Empty);
+                }
+                else if (simple && depth < MaxDepth)
+                {
+                    if (ConvertToString(item) is { } text) yield return new(name, text);
+                }
+                else
+                {
+                    foreach (var field in GetFields(item, name, asForm, keepDefault: true, depth + 1))
+                        yield return field;
                 }
 
                 index++;
@@ -76,9 +93,18 @@ public static class HttpQueryStringsExtensions
 
         foreach (var property in properties)
         {
+            var value = property.GetValue(obj);
+            if (value is null) continue;
             var name = string.IsNullOrEmpty(prefix) ? property.Name : $"{prefix}.{property.Name}";
-            var keepPropertyDefault = asForm || Nullable.GetUnderlyingType(property.PropertyType) is not null;
-            foreach (var field in GetFields(property.GetValue(obj), name, asForm, keepPropertyDefault))
+            var keepPropertyDefault = keepDefault || Nullable.GetUnderlyingType(property.PropertyType) is not null;
+            if (depth < MaxDepth && IsSimple(value.GetType()))
+            {
+                if ((keepPropertyDefault || !IsDefault(value)) && ConvertToString(value) is { } text)
+                    yield return new(name, text);
+                continue;
+            }
+
+            foreach (var field in GetFields(value, name, asForm, keepPropertyDefault, depth + 1))
             {
                 yield return field;
             }
@@ -107,7 +133,7 @@ public static class HttpQueryStringsExtensions
             return b ? "true" : "false";
         return Convert.ToString(obj, CultureInfo.InvariantCulture);
     }
-    
+
     private static bool IsDefault(object? obj)
     {
         if (obj == null) return true;

@@ -11,47 +11,29 @@ internal static class HttpRequestsHelper
 
     public static string GetUrl<TRequest>(TRequest request, string? baseUrl = null)
     {
-        var requestType = typeof(TRequest);
-        var requestInfo = RequestInfoCache.Get(requestType, baseUrl);
+        return GetUrl(request, RequestInfoCache.Get(typeof(TRequest), baseUrl));
+    }
+
+    internal static string GetUrl<TRequest>(TRequest request, RequestInfo requestInfo)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         var url = requestInfo.Pattern;
-        var patternKeys = ExtractKeys(request);
-        if (patternKeys.Any())
+        if (requestInfo.IsKeyRequest)
         {
-            if (patternKeys.Length == 1)
+            var properties = KeyProperties.GetOrAdd(requestInfo.RequestType, CreateKeyProperties);
+            for (var i = 0; i < properties.Length; i++)
             {
-                url = url.Replace("{key}", ToRouteString(patternKeys[0]));
-            }
-            else
-            {
-                for (var i = 0; i < patternKeys.Length; i++)
-                {
-                    url = url.Replace($"{{key{i + 1}}}", ToRouteString(patternKeys[i]));
-                }
+                var placeholder = properties.Length == 1 ? "{key}" : $"{{key{i + 1}}}";
+                url = url.Replace(placeholder, ToRouteString(properties[i].GetValue(request)));
             }
         }
 
-        if (requestInfo.MethodType == MethodType.Delete || requestInfo.MethodType == MethodType.Get)
+        if (requestInfo.MethodType is MethodType.Delete or MethodType.Get || request is IStreamRequest)
         {
             url += request.ToQueryString();
         }
 
         return url;
-    }
-
-    private static object[] ExtractKeys(object obj)
-    {
-        var type = obj.GetType();
-        if (!RequestInfo.GetIsKeyRequest(type))
-            return Array.Empty<object>();
-
-        var keyProperties = KeyProperties.GetOrAdd(type, CreateKeyProperties);
-        var values = new object[keyProperties.Length];
-        for (var index = 0; index < keyProperties.Length; index++)
-        {
-            values[index] = keyProperties[index].GetValue(obj)!;
-        }
-
-        return values;
     }
 
     private static PropertyInfo[] CreateKeyProperties(Type type)

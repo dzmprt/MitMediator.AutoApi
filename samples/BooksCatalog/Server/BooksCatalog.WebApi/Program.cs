@@ -17,7 +17,7 @@ var app = builder.Build();
 InitDatabase(app);
 
 app.UseCustomExceptionsHandler();
-app.UseAutoApi("api");
+app.UseAutoApi("api", [typeof(BooksCatalog.Application.DependencyInjection).Assembly]);
 
 app.MapOpenApi();
 app.UseSwaggerUI(options =>

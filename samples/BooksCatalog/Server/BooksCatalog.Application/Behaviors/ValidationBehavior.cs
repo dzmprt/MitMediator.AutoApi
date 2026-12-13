@@ -20,21 +20,21 @@ internal class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
     /// <param name="serviceProvider"><see cref="IServiceProvider"/>.</param>
     public ValidationBehavior(IServiceProvider serviceProvider)
     {
-        var s = serviceProvider.GetServices<IValidator<TRequest>>();
-        _validators = s;
+        _validators = serviceProvider.GetServices<IValidator<TRequest>>();
     }
 
     /// <inheritdoc/>
     public async ValueTask<TResponse> HandleAsync(TRequest request, IRequestHandlerNext<TRequest, TResponse> next, CancellationToken cancellationToken)
     {
-        var context = new ValidationContext<TRequest>(request);
-        var failures = _validators
-            .Select(v => v.Validate(context))
-            .SelectMany(result => result.Errors)
-            .Where(f => f != null)
-            .ToList();
+        List<FluentValidation.Results.ValidationFailure>? failures = null;
+        foreach (var validator in _validators)
+        {
+            var validation = await validator.ValidateAsync(request, cancellationToken);
+            if (!validation.IsValid)
+                (failures ??= []).AddRange(validation.Errors);
+        }
 
-        if (failures.Count != 0) throw new ValidationException(failures);
+        if (failures is not null) throw new ValidationException(failures);
 
         return await next.InvokeAsync(request, cancellationToken);    
     }

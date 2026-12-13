@@ -18,7 +18,7 @@ public class GetListQuery : IRequest<GetListResponse>
 
 public class GetListResponse : ITotalCount
 {
-    public string[] Items { get; init; }
+    public string[] Items { get; init; } = [];
 
     public long TotalCount { get; init; }
 }
@@ -74,6 +74,164 @@ public class PutMultipleKeyCommand : IRequest<string>, IKeyRequest<int, int>
 
 public class HttpRequestHandlerTests
 {
+    public sealed class CyclicUpload : FileRequest, IRequest<string>
+    {
+        public CyclicUpload Loop => this;
+    }
+
+    [Fact]
+    public async Task Multipart_FieldSerializationFailureDisposesSource()
+    {
+        using var source = new MemoryStream([1, 2]);
+        var request = new CyclicUpload();
+        request.SetFile(source, "test.bin");
+        var handler = BuildHandler<CyclicUpload, string>(MethodType.Post, "ok");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(request, default).AsTask());
+        Assert.False(source.CanRead);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \r\n\t")]
+    [InlineData("null")]
+    public async Task EmptyJsonResponse_ReturnsDefault(string value)
+    {
+        var content = new TrackingContent(value);
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(content);
+        Assert.Null(await handler.HandleAsync(new GetListQuery(), default));
+        Assert.True(content.IsDisposed);
+    }
+
+    [Theory]
+    [InlineData("utf-8", true)]
+    [InlineData("utf-8", false)]
+    [InlineData("utf-16", true)]
+    [InlineData("utf-16", false)]
+    public async Task JsonResponse_RespectsCharsetOrByteOrderMark(string charset, bool explicitCharset)
+    {
+        var encoding = Encoding.GetEncoding(charset);
+        var json = """{"items":["обложка"],"totalCount":42}""";
+        byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes(json)];
+        var content = new StreamContent(new NonSeekableReadStream(bytes));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
+        {
+            CharSet = explicitCharset ? charset : null
+        };
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(content);
+        var response = await handler.HandleAsync(new GetListQuery(), default);
+        Assert.Equal("обложка", Assert.Single(response.Items));
+        Assert.Equal(42, response.TotalCount);
+    }
+
+    [Theory]
+    [InlineData(true, 512)]
+    [InlineData(true, 65536)]
+    [InlineData(false, 65536)]
+    public async Task LargeJsonResponse_HandlesSplitTokensAndLeadingWhitespace(bool knownLength, int size)
+    {
+        var label = new string('x', size) + "音";
+        var data = Encoding.UTF8.GetBytes(new string(' ', knownLength ? 2 : 20000) +
+            $$"""{"items":["{{label}}"],"totalCount":123}""");
+        using Stream source = knownLength ? new MemoryStream(data) : new NonSeekableReadStream(data);
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(new StreamContent(source));
+
+        var response = await handler.HandleAsync(new GetListQuery(), default);
+
+        Assert.Equal(label, Assert.Single(response.Items));
+        Assert.Equal(123, response.TotalCount);
+        Assert.False(source.CanRead);
+    }
+
+    [Fact]
+    public async Task JsonResponse_RejectsTruncatedChunkedJson()
+    {
+        var data = Encoding.UTF8.GetBytes("{\"items\":[\"" + new string('a', 20000));
+        var content = new StreamContent(new NonSeekableReadStream(data));
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(content);
+        await Assert.ThrowsAsync<JsonException>(() => handler.HandleAsync(new GetListQuery(), default).AsTask());
+    }
+
+    [Fact]
+    public async Task JsonResponse_RejectsMultipleRootValues()
+    {
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(new TrackingContent("{} {}"));
+        await Assert.ThrowsAsync<JsonException>(() => handler.HandleAsync(new GetListQuery(), default).AsTask());
+    }
+
+    [Fact]
+    public async Task JsonResponse_UnknownLengthWhitespaceReturnsDefault()
+    {
+        var content = new StreamContent(new NonSeekableReadStream(Encoding.UTF8.GetBytes(new string(' ', 32768))));
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(content);
+        Assert.Null(await handler.HandleAsync(new GetListQuery(), default));
+    }
+
+    [Fact]
+    public async Task InvalidJson_DisposesResponseBeforePropagatingError()
+    {
+        var content = new TrackingContent("{");
+        var handler = BuildTrackingHandler<GetListQuery, GetListResponse>(content);
+        await Assert.ThrowsAsync<JsonException>(() => handler.HandleAsync(new GetListQuery(), default).AsTask());
+        Assert.True(content.IsDisposed);
+    }
+
+    [Fact]
+    public async Task ResponseStream_DelegatesReadsAndCanBeDisposedTwice()
+    {
+        using var source = new MemoryStream([1, 2, 3], writable: false);
+        var content = new StreamContent(source);
+        var handler = BuildTrackingHandler<GetFileStreamQuery, Stream>(content);
+        var stream = await handler.HandleAsync(new GetFileStreamQuery(), default);
+        await using (stream)
+        {
+            Assert.True(stream.CanRead);
+            Assert.True(stream.CanSeek);
+            Assert.False(stream.CanWrite);
+            stream.Flush();
+            stream.Position = 1;
+            var buffer = new byte[2];
+            Assert.Equal(2, stream.Read(buffer, 0, 2));
+            Assert.Equal(new byte[] { 2, 3 }, buffer);
+            Assert.Equal(0, stream.Seek(0, SeekOrigin.Begin));
+            Assert.Equal(2, await stream.ReadAsync(buffer, 0, 2, default));
+            Assert.Equal(new byte[] { 1, 2 }, buffer);
+            Assert.Throws<NotSupportedException>(() => stream.Write(buffer, 0, 1));
+            Assert.Throws<NotSupportedException>(() => stream.SetLength(1));
+        }
+        await stream.DisposeAsync();
+        Assert.False(source.CanRead);
+    }
+
+    [Fact]
+    public async Task Download_PrefersUnicodeFileName()
+    {
+        var content = new TrackingContent("data");
+        content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+        {
+            FileName = "fallback.txt",
+            FileNameStar = "отчёт 1.txt"
+        };
+        var handler = BuildTrackingHandler<GetFileWithNameQuery, FileResponse>(content);
+        var result = await handler.HandleAsync(new GetFileWithNameQuery(), default);
+        Assert.Equal("отчёт 1.txt", result.FileName);
+        Assert.True(content.IsDisposed);
+    }
+
+    [Fact]
+    public async Task StreamDownload_RemovesFileNameQuotes()
+    {
+        var content = new TrackingContent("data");
+        content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+        {
+            FileName = "report 1.txt"
+        };
+        var handler = BuildTrackingHandler<GetFileStreamWithNameQuery, FileStreamResponse>(content);
+        var result = await handler.HandleAsync(new GetFileStreamWithNameQuery(), default);
+        await using var stream = result.File;
+        Assert.Equal("report 1.txt", result.FileName);
+        Assert.False(content.IsDisposed);
+    }
+
     private static HttpRequestHandler<TReq, TResponse> BuildHandler<TReq, TResponse>(MethodType method,
         TResponse? responseContent,
         Func<HttpRequestMessage, Task>? capture = null, bool throwError = false,
@@ -121,7 +279,7 @@ public class HttpRequestHandlerTests
                 
                 if (typeof(TResponse) == typeof(Stream))
                 {
-                    var resp = responseContent as Stream;
+                    var resp = Assert.IsAssignableFrom<Stream>(responseContent);
                     var context = new StreamContent(resp);
                     var fileResp = new HttpResponseMessage(HttpStatusCode.OK) { Content = context };
                     fileResp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -130,7 +288,7 @@ public class HttpRequestHandlerTests
 
                 if (typeof(TResponse) == typeof(FileStreamResponse))
                 {
-                    var resp = responseContent as FileStreamResponse;
+                    var resp = Assert.IsType<FileStreamResponse>(responseContent);
                     var context = new StreamContent(resp.File);
                     var fileResp = new HttpResponseMessage(HttpStatusCode.OK) { Content = context };
                     fileResp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -143,7 +301,7 @@ public class HttpRequestHandlerTests
                 
                 if (typeof(TResponse) == typeof(FileResponse))
                 {
-                    var resp = responseContent as FileResponse;
+                    var resp = Assert.IsType<FileResponse>(responseContent);
                     var context = new ByteArrayContent(resp.File);
                     var fileResp = new HttpResponseMessage(HttpStatusCode.OK) { Content = context };
                     fileResp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -154,18 +312,17 @@ public class HttpRequestHandlerTests
                     return fileResp;
                 }
 
-                if (responseContent is ITotalCount)
+                if (responseContent is ITotalCount totalCount)
                 {
                     var jsonResponse = JsonSerializer.Serialize(responseContent);
                     var httpResponseMessage = new HttpResponseMessage(HttpStatusCode.OK)
                         { Content = new StringContent(jsonResponse) };
-                    var totalCount = responseContent as ITotalCount;
                     httpResponseMessage.Headers.Add("X-Total-Count", totalCount.TotalCount.ToString());
                     return httpResponseMessage;
                 }
 
                 return new HttpResponseMessage(HttpStatusCode.OK)
-                    { Content = new ByteArrayContent(responseContent as byte[]) };
+                    { Content = new ByteArrayContent(Assert.IsType<byte[]>(responseContent)) };
             });
 
         var httpClient = new HttpClient(msgHandlerMock.Object)
@@ -208,6 +365,102 @@ public class HttpRequestHandlerTests
         var result = await handler.HandleAsync(new GetCommand(), CancellationToken.None);
 
         Assert.Equal(text, result);
+    }
+
+    [Pattern("uploads/{key1}/{key2}")]
+    public sealed class UpdateStreamCommand : StreamRequest, IRequest<string>, IKeyRequest<int, int>
+    {
+        public int Key1 { get; init; }
+        public int Key2 { get; init; }
+        public string? Label { get; init; }
+    }
+
+    public sealed class UploadStreamCommand : StreamRequest, IRequest<string>;
+
+    [Fact]
+    public async Task Put_Stream_SendsRemainingBytesWithFileNameAndQuery()
+    {
+        var handler = BuildHandler<UpdateStreamCommand, string>(MethodType.Put, "ok", async message =>
+        {
+            Assert.Equal("/uploads/12/34?Label=a%26b", message.RequestUri!.PathAndQuery);
+            var content = Assert.IsType<StreamContent>(message.Content);
+            Assert.Equal("application/octet-stream", content.Headers.ContentType?.MediaType);
+            Assert.Equal("attachment", content.Headers.ContentDisposition?.DispositionType);
+            Assert.Equal("отчёт 1.bin", content.Headers.ContentDisposition?.FileNameStar);
+            Assert.Equal(new byte[] { 0, 255, 13 }, await content.ReadAsByteArrayAsync());
+        });
+        using var source = new MemoryStream([42, 0, 255, 13]) { Position = 1 };
+        var request = new UpdateStreamCommand { Key1 = 12, Key2 = 34, Label = "a&b" };
+        request.SetFile(source, "отчёт 1.bin");
+
+        Assert.Equal("ok", await handler.HandleAsync(request, default));
+        Assert.False(source.CanRead);
+    }
+
+    [Fact]
+    public async Task Post_Stream_AllowsForwardOnlyBodyWithoutFileName()
+    {
+        var handler = BuildHandler<UploadStreamCommand, string>(MethodType.Post, "ok", async message =>
+        {
+            var content = Assert.IsType<StreamContent>(message.Content);
+            Assert.Null(content.Headers.ContentDisposition);
+            Assert.Null(content.Headers.ContentLength);
+            Assert.Equal("body"u8.ToArray(), await content.ReadAsByteArrayAsync());
+        });
+        using var source = new NonSeekableReadStream("body"u8.ToArray());
+        var request = new UploadStreamCommand();
+        request.SetFile(source);
+
+        Assert.Equal("ok", await handler.HandleAsync(request, default));
+    }
+
+    [Fact]
+    public async Task Post_Stream_RejectsMissingSourceBeforeSending()
+    {
+        var handler = BuildHandler<UploadStreamCommand, string>(MethodType.Post, "ok");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.HandleAsync(new UploadStreamCommand(), default).AsTask());
+    }
+
+    [Fact]
+    public async Task StreamUpload_HttpErrorPreservesStatusAndDisposesSource()
+    {
+        using var source = new MemoryStream([1]);
+        var request = new UploadStreamCommand();
+        request.SetFile(source);
+        var handler = BuildHandler<UploadStreamCommand, string>(MethodType.Post, null,
+            throwError: true, errorMessage: "Invalid upload");
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => handler.HandleAsync(request, default).AsTask());
+
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal("Invalid upload", error.Message);
+        Assert.False(source.CanRead);
+    }
+
+    [Fact]
+    public async Task StreamUpload_CancellationDisposesSource()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var source = new MemoryStream([1]);
+        var request = new UploadStreamCommand();
+        request.SetFile(source);
+        var transport = new Mock<HttpMessageHandler>();
+        transport.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns((HttpRequestMessage _, CancellationToken token) =>
+            {
+                cancellation.Cancel();
+                Assert.True(token.IsCancellationRequested);
+                return Task.FromCanceled<HttpResponseMessage>(token);
+            });
+        using var client = new HttpClient(transport.Object) { BaseAddress = new Uri("https://host/") };
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var handler = new HttpRequestHandler<UploadStreamCommand, string>(services, null, client);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            handler.HandleAsync(request, cancellation.Token).AsTask());
+        Assert.False(source.CanRead);
     }
 
     [Fact]

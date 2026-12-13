@@ -32,7 +32,7 @@ public class WithBodyMethodsTests
         var del = EndpointsMethods
             .WithBodyAnd1Key<UpdateTestByKeyCommand, string, int>(new RequestInfo(typeof(UpdateTestByKeyCommand)));
         
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestByKeyCommand, string>(
@@ -59,7 +59,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd2Keys<UpdateTestBy2KeysCommand, string, int, int>(new RequestInfo(typeof(UpdateTestBy2KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy2KeysCommand, string>(
@@ -87,7 +87,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd3Keys<UpdateTestBy3KeysCommand, string, int, int, int>(new RequestInfo(typeof(UpdateTestBy3KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, 3, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, 3, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy3KeysCommand, string>(
@@ -116,7 +116,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd4Keys<UpdateTestBy4KeysCommand, string, int, int, int, int>(new RequestInfo(typeof(UpdateTestBy4KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, 3, 4, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, 3, 4, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy4KeysCommand, string>(
@@ -146,7 +146,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd5Keys<UpdateTestBy5KeysCommand, string, int, int, int, int, int>(new RequestInfo(typeof(UpdateTestBy5KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, 3, 4, 5, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, 3, 4, 5, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy5KeysCommand, string>(
@@ -177,7 +177,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd6Keys<UpdateTestBy6KeysCommand, string, int, int, int, int, int, int>(new RequestInfo(typeof(UpdateTestBy6KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy6KeysCommand, string>(
@@ -209,7 +209,7 @@ public class WithBodyMethodsTests
 
         var del = EndpointsMethods
             .WithBodyAnd7Keys<UpdateTestBy7KeysCommand, string, int, int, int, int, int, int, int>(new RequestInfo(typeof(UpdateTestBy7KeysCommand)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None));
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
         mediatorMock.Verify(m => m.SendAsync<UpdateTestBy7KeysCommand, string>(

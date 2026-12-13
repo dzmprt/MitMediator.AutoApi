@@ -9,7 +9,7 @@ using Moq;
 
 namespace MitMediator.AutoApi.Tests.EndpointsMethodsTests;
 
-public class GetMethodsTetst
+public class GetMethodsTests
 {
     [Fact]
     public async Task GetMethodWithTotalCount_ShouldSetTotalCountHeader()
@@ -59,9 +59,9 @@ public class GetMethodsTetst
         var del = EndpointsMethods
             .WithGetParamsAnd1Key<RequestsForTests.Test.Queries.GetByKey.GetTestQuery, string, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey.GetTestQuery)));
         
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
 
     [Fact]
@@ -119,9 +119,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd2Keys<RequestsForTests.Test.Queries.GetByKey2.GetTestQuery, string, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey2.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
 
     [ResponseContentType("text/plain")]
@@ -146,9 +146,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd3Keys<RequestsForTests.Test.Queries.GetByKey3.GetTestQuery, string, int, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey3.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, 3, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, 3, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
     
     [Fact]
@@ -167,9 +167,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd4Keys<RequestsForTests.Test.Queries.GetByKey4.GetTestQuery, string, int, int, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey4.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, 3, 4, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, 3, 4, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
     
     [Fact]
@@ -188,9 +188,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd5Keys<RequestsForTests.Test.Queries.GetByKey5.GetTestQuery, string, int, int, int, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey5.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, 3, 4, 5, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, 3, 4, 5, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
     
     [Fact]
@@ -209,9 +209,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd6Keys<RequestsForTests.Test.Queries.GetByKey6.GetTestQuery, string, int, int, int, int, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey6.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, 3, 4, 5, 6, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, 3, 4, 5, 6, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
     
     [Fact]
@@ -230,9 +230,9 @@ public class GetMethodsTetst
 
         var del = EndpointsMethods
             .WithGetParamsAnd7Keys<RequestsForTests.Test.Queries.GetByKey7.GetTestQuery, string, int, int, int, int, int, int, int>(new RequestInfo(typeof(RequestsForTests.Test.Queries.GetByKey7.GetTestQuery)));
-        var result = (ValueTask<IResult>)del.DynamicInvoke(1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None));
 
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(result.Result);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<string>>(await result);
     }
     
     [Fact]
@@ -298,7 +298,7 @@ public class GetMethodsTetst
         context.Response.Body = stream;
         var del = EndpointsMethods
             .WithGetParams<GetTestWithQueryParamsQuery, GetTestWithQueryParamsQuery>(new RequestInfo(typeof(GetTestWithQueryParamsQuery)));
-        var result = await (ValueTask<IResult>)del.DynamicInvoke(context, CancellationToken.None);
+        var result = await Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(context, CancellationToken.None));
         await result.ExecuteAsync(context);
         
         stream.Seek(0, SeekOrigin.Begin);
@@ -310,6 +310,7 @@ public class GetMethodsTetst
                 PropertyNameCaseInsensitive = true
             });
         
+        Assert.NotNull(responseObject);
         Assert.Equal(expectedResult.TestIntParam, responseObject.TestIntParam);
         Assert.Equal(expectedResult.TestStringParam, responseObject.TestStringParam);
         Assert.Equal(expectedResult.TestNullableIntParam, responseObject.TestNullableIntParam);
@@ -371,7 +372,7 @@ public class GetMethodsTetst
         context.Response.Body = stream;
         var del = EndpointsMethods
             .WithGetParams<GetWithQueryAllNullableParamsQuery, GetWithQueryAllNullableParamsQuery>(new RequestInfo(typeof(GetWithQueryAllNullableParamsQuery)));
-        var result = await (ValueTask<IResult>)del.DynamicInvoke(context, CancellationToken.None);
+        var result = await Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(context, CancellationToken.None));
         await result.ExecuteAsync(context);
         
         stream.Seek(0, SeekOrigin.Begin);
@@ -383,6 +384,7 @@ public class GetMethodsTetst
                 PropertyNameCaseInsensitive = true
             });
         
+        Assert.NotNull(responseObject);
         Assert.Equal(expectedResult.TestIntParam, responseObject.TestIntParam);
         Assert.Equal(expectedResult.TestStringParam, responseObject.TestStringParam);
         Assert.Equal(expectedResult.TestNullableIntParam, responseObject.TestNullableIntParam);
@@ -450,7 +452,7 @@ public class GetMethodsTetst
         context.Response.Body = stream;
         var del = EndpointsMethods
             .WithGetParams<GetWithQueryAllNullableParamsQuery, GetWithQueryAllNullableParamsQuery>(new RequestInfo(typeof(GetWithQueryAllNullableParamsQuery)));
-        var result = await (ValueTask<IResult>)del.DynamicInvoke(context, CancellationToken.None);
+        var result = await Assert.IsType<ValueTask<IResult>>(del.DynamicInvoke(context, CancellationToken.None));
         await result.ExecuteAsync(context);
         
         stream.Seek(0, SeekOrigin.Begin);
@@ -462,6 +464,7 @@ public class GetMethodsTetst
                 PropertyNameCaseInsensitive = true
             });
         
+        Assert.NotNull(responseObject);
         Assert.Equal(expectedResult.TestIntParam, responseObject.TestIntParam);
         Assert.Equal(expectedResult.TestStringParam, responseObject.TestStringParam);
         Assert.Equal(expectedResult.TestNullableIntParam, responseObject.TestNullableIntParam);

@@ -14,15 +14,13 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFile.ImportFileCommand capturedCommand = null;
 
         mediatorMock
             .Setup(m => m.SendAsync<RequestsForTests.Files.Commands.ImportFile.ImportFileCommand, FileStreamResponse>(
                 It.IsAny<RequestsForTests.Files.Commands.ImportFile.ImportFileCommand>(),
                 It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFile.ImportFileCommand, CancellationToken>((cmd, _) =>
-                capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFile.ImportFileCommand cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -58,7 +56,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKeyCommand.ImportFileWithKeyCommand capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -66,9 +63,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKeyCommand.ImportFileWithKeyCommand>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKeyCommand.ImportFileWithKeyCommand,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKeyCommand.ImportFileWithKeyCommand cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -107,7 +103,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKey2Command.ImportFileWithKey2Command capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -115,9 +110,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKey2Command.ImportFileWithKey2Command>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKey2Command.ImportFileWithKey2Command,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKey2Command.ImportFileWithKey2Command cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -158,7 +152,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKey3Command.ImportFileWithKey3Command capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -166,9 +159,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKey3Command.ImportFileWithKey3Command>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKey3Command.ImportFileWithKey3Command,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKey3Command.ImportFileWithKey3Command cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -210,7 +202,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKey4Command.ImportFileWithKey4Command capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -218,9 +209,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKey4Command.ImportFileWithKey4Command>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKey4Command.ImportFileWithKey4Command,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKey4Command.ImportFileWithKey4Command cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -263,7 +253,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKey5Command.ImportFileWithKey5Command capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -271,9 +260,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKey5Command.ImportFileWithKey5Command>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKey5Command.ImportFileWithKey5Command,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKey5Command.ImportFileWithKey5Command cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
@@ -317,7 +305,6 @@ public class FormWithFileTests
     {
         // Arrange
         var mediatorMock = new Mock<IMediator>();
-        RequestsForTests.Files.Commands.ImportFileWithKey6Command.ImportFileWithKey6Command capturedCommand = null;
 
         mediatorMock
             .Setup(m => m
@@ -325,9 +312,8 @@ public class FormWithFileTests
                     FileStreamResponse>(
                     It.IsAny<RequestsForTests.Files.Commands.ImportFileWithKey6Command.ImportFileWithKey6Command>(),
                     It.IsAny<CancellationToken>()))
-            .Callback<RequestsForTests.Files.Commands.ImportFileWithKey6Command.ImportFileWithKey6Command,
-                CancellationToken>((cmd, _) => capturedCommand = cmd)
-            .ReturnsAsync(() => new FileStreamResponse(capturedCommand.GetFileStream(), capturedCommand.GetFileName()));
+            .ReturnsAsync((RequestsForTests.Files.Commands.ImportFileWithKey6Command.ImportFileWithKey6Command cmd, CancellationToken _) =>
+                new FileStreamResponse(cmd.GetFileStream(), cmd.GetFileName()));
 
         var services = new ServiceCollection()
             .AddSingleton(mediatorMock.Object)
