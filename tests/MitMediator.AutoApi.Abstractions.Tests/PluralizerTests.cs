@@ -5,7 +5,7 @@ public class PluralizerTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public void Pluralize_ReturnsOriginal_IfEmpty(string input)
+    public void Pluralize_ReturnsOriginal_IfEmpty(string? input)
     {
         // Act & Assert
         Assert.Equal(input, Pluralizer.Pluralize(input));
@@ -135,7 +135,7 @@ public class PluralizerTests
     [InlineData(null, false)]
     [InlineData("", false)]
     [InlineData(" ", false)]
-    public void IsPlural_ReturnsFalse_IfEmpty(string input, bool expected)
+    public void IsPlural_ReturnsFalse_IfEmpty(string? input, bool expected)
     {
         // Act & Assert
         Assert.Equal(expected, Pluralizer.IsPlural(input));

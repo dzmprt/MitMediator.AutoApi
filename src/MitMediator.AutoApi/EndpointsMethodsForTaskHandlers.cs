@@ -1,10 +1,4 @@
-using System.Collections;
-using System.Reflection;
-using System.Runtime.Serialization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Primitives;
-using Microsoft.Net.Http.Headers;
 using MitMediator.AutoApi.Abstractions;
 
 namespace MitMediator.AutoApi;
@@ -20,10 +14,11 @@ internal static class EndpointsMethodsForTaskHandlers
         return (Func<HttpContext, CancellationToken, ValueTask<IResult>>)(
             async (ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -35,11 +30,12 @@ internal static class EndpointsMethodsForTaskHandlers
         return (Func<TKey, HttpContext, CancellationToken, ValueTask<IResult>>)(
             async ([FromRoute] key, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetProperty(request, "Key", key, ctx);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -49,11 +45,12 @@ internal static class EndpointsMethodsForTaskHandlers
         return (Func<TKey1, TKey2, HttpContext, CancellationToken, ValueTask<IResult>>)(
             async ([FromRoute] key1, [FromRoute] key2, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -63,11 +60,12 @@ internal static class EndpointsMethodsForTaskHandlers
         return (Func<TKey1, TKey2, TKey3, HttpContext, CancellationToken, ValueTask<IResult>>)(
             async ([FromRoute] key1, [FromRoute] key2, [FromRoute] key3, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -78,11 +76,12 @@ internal static class EndpointsMethodsForTaskHandlers
             async ([FromRoute] key1, [FromRoute] key2, [FromRoute] key3, [FromRoute] key4, ctx,
                 ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -93,11 +92,12 @@ internal static class EndpointsMethodsForTaskHandlers
             async ([FromRoute] key1, [FromRoute] key2, [FromRoute] key3, [FromRoute] key4,
                 [FromRoute] key5, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -109,11 +109,12 @@ internal static class EndpointsMethodsForTaskHandlers
             async ([FromRoute] key1, [FromRoute] key2, [FromRoute] key3, [FromRoute] key4,
                 [FromRoute] key5, [FromRoute] key6, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -126,11 +127,12 @@ internal static class EndpointsMethodsForTaskHandlers
             async ([FromRoute] key1, [FromRoute] key2, [FromRoute] key3, [FromRoute] key4,
                 [FromRoute] key5, [FromRoute] key6, [FromRoute] key7, ctx, ct) =>
             {
-                var request = QueryBinder.BindFromQuery<TRequest>(ctx);
+                if (!QueryBinder.TryBindFromQuery<TRequest>(ctx, out var request))
+                    return Results.BadRequest();
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6, key7);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                return GetApiResult(requestInfo, result, ctx);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -147,13 +149,7 @@ internal static class EndpointsMethodsForTaskHandlers
 
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)
-                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = $"{requestInfo.Pattern}/{{key}}";
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -166,13 +162,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
 
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)
-                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = $"{requestInfo.Pattern}/{{key}}";
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -187,14 +177,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetProperty(request, "Key", key, ctx);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = requestInfo.Pattern;
-                keyPattern = keyPattern.Replace("{key}", RouteValueEncoder.EncodeRequestKey(request, "Key"));
-                keyPattern = string.Concat(keyPattern, "/{key}");
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -209,14 +192,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetProperty(request, "Key", key, ctx);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = requestInfo.Pattern;
-                keyPattern = keyPattern.Replace("{key}", RouteValueEncoder.EncodeRequestKey(request, "Key"));
-                keyPattern = string.Concat(keyPattern, "/{key}");
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -229,14 +205,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
@@ -251,14 +220,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -271,15 +233,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
@@ -294,15 +248,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -316,16 +262,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
@@ -340,16 +277,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -363,17 +291,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
@@ -388,17 +306,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -413,18 +321,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                keyPattern = keyPattern.Replace("{key6}", RouteValueEncoder.EncodeRequestKey(request, "Key6"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
@@ -439,18 +336,7 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                keyPattern = keyPattern.Replace("{key6}", RouteValueEncoder.EncodeRequestKey(request, "Key6"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
@@ -465,23 +351,11 @@ internal static class EndpointsMethodsForTaskHandlers
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6, key7);
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                keyPattern = keyPattern.Replace("{key6}", RouteValueEncoder.EncodeRequestKey(request, "Key6"));
-                keyPattern = keyPattern.Replace("{key7}", RouteValueEncoder.EncodeRequestKey(request, "Key7"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
     
-        internal static Delegate FormWithFileAnd7Key<TRequest, TResponse, TKey1, TKey2, TKey3, TKey4, TKey5, TKey6, TKey7>(RequestInfo requestInfo)
+    internal static Delegate FormWithFileAnd7Key<TRequest, TResponse, TKey1, TKey2, TKey3, TKey4, TKey5, TKey6, TKey7>(RequestInfo requestInfo)
         where TRequest : IRequest<TResponse>, IFileRequest, IKeyRequest<TKey1, TKey2, TKey3, TKey4, TKey5, TKey6, TKey7>
     {
         return (Func<IFormFile, TRequest?, TKey1, TKey2, TKey3, TKey4, TKey5, TKey6, TKey7, HttpContext, CancellationToken, ValueTask<IResult>>)(
@@ -492,63 +366,9 @@ internal static class EndpointsMethodsForTaskHandlers
                 request = QueryBinder.SetKeyProperties(request, ctx, key1, key2, key3, key4, key5, key6, key7);
                 var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
                 var result = await mediator.Send<TRequest, TResponse>(request, ct);
-                if (requestInfo.MethodType != MethodType.PostCreate)                {
-                    return GetApiResult(requestInfo, result, ctx);
-                }
-                
-                var keyPattern = string.Concat(requestInfo.Pattern, "/{key}");
-                keyPattern = keyPattern.Replace("{key1}", RouteValueEncoder.EncodeRequestKey(request, "Key1"));
-                keyPattern = keyPattern.Replace("{key2}", RouteValueEncoder.EncodeRequestKey(request, "Key2"));
-                keyPattern = keyPattern.Replace("{key3}", RouteValueEncoder.EncodeRequestKey(request, "Key3"));
-                keyPattern = keyPattern.Replace("{key4}", RouteValueEncoder.EncodeRequestKey(request, "Key4"));
-                keyPattern = keyPattern.Replace("{key5}", RouteValueEncoder.EncodeRequestKey(request, "Key5"));
-                keyPattern = keyPattern.Replace("{key6}", RouteValueEncoder.EncodeRequestKey(request, "Key6"));
-                keyPattern = keyPattern.Replace("{key7}", RouteValueEncoder.EncodeRequestKey(request, "Key7"));
-                return GetApiResult(requestInfo, result, ctx, keyPattern);
+                return EndpointResult.Create(request, requestInfo, result, ctx);
             });
     }
 
     #endregion
-
-    private static IResult GetApiResult<TResponse>(
-        RequestInfo requestInfo,
-        TResponse result, 
-        HttpContext ctx,
-        string? resourceUrl = null)
-    {
-        var location = RouteValueEncoder.GetCreatedLocation(ctx, resourceUrl, result);
-
-        if (result is ITotalCount totalCount)
-        {
-            ctx.Response.Headers.Append("X-Total-Count", totalCount.TotalCount.ToString());
-        }
-
-        switch (result)
-        {
-            case Unit:
-                return resourceUrl is null ? Results.Ok() : Results.Created(location, null);
-            case string text when requestInfo.ContentType is not null:
-                return resourceUrl is null
-                    ? Results.Text(text, requestInfo.ContentType)
-                    : Results.Created(location, text);
-            case byte[] bytes:
-                return Results.File(bytes, requestInfo.ContentType ?? "application/octet-stream");
-            case FileResponse fileResponse:
-                return Results.File(fileResponse.File, requestInfo.ContentType ?? "application/octet-stream", fileResponse.FileName);
-            case Stream stream:
-                if (stream.CanSeek)
-                {
-                    stream.Seek(0, SeekOrigin.Begin);
-                }
-                return Results.File(stream, requestInfo.ContentType ?? "application/octet-stream");
-            case FileStreamResponse fileStreamResponse:
-                if (fileStreamResponse.File.CanSeek)
-                {
-                    fileStreamResponse.File.Seek(0, SeekOrigin.Begin);
-                }
-                return Results.File(fileStreamResponse.File, requestInfo.ContentType ?? "application/octet-stream", fileStreamResponse.FileName);
-        }
-
-        return resourceUrl is null ? Results.Ok(result) : Results.Created(location, result);
-    }
 }

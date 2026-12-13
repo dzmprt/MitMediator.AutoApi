@@ -4,6 +4,46 @@ namespace MitMediator.AutoApi.HttpMediator.Tests;
 
 public class HttpQueryStringsExtensionsTests
 {
+    private sealed class Node
+    {
+        public Node? Child { get; set; }
+    }
+
+    [Fact]
+    public void Multipart_KeepsIndicesAndDefaultValues()
+    {
+        var request = new { Enabled = false, Ids = new int?[] { null, 0, 3 }, Tags = new[] { "a", "b" } };
+        var fields = request.GetFormFields().ToDictionary(pair => pair.Key, pair => pair.Value);
+        Assert.Equal("false", fields["Enabled"]);
+        Assert.Equal("", fields["Ids[0]"]);
+        Assert.Equal("0", fields["Ids[1]"]);
+        Assert.Equal("3", fields["Ids[2]"]);
+        Assert.Equal("a", fields["Tags[0]"]);
+        Assert.Equal("b", fields["Tags[1]"]);
+    }
+
+    [Fact]
+    public void CyclicGraph_StopsBeforeStackOverflow()
+    {
+        var node = new Node();
+        node.Child = node;
+        Assert.Throws<InvalidOperationException>(() => node.ToQueryString());
+    }
+
+    [Fact]
+    public void Collections_EncodeIndexedFieldsAndNullableItems()
+    {
+        var query = new
+        {
+            Rows = new[] { new { Name = "a&b" }, new { Name = "a+b" } },
+            Values = new int?[] { 0, null, 2 }
+        }.ToQueryString();
+
+        Assert.Contains("Rows%5B0%5D.Name=a%26b", query);
+        Assert.Contains("Rows%5B1%5D.Name=a%2Bb", query);
+        Assert.Contains("Values=0&Values=&Values=2", query);
+    }
+
     [Fact]
     public void Collection_IsEnumeratedOnce()
     {

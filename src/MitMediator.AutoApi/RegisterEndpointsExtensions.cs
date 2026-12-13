@@ -35,115 +35,79 @@ public static class RegisterEndpointsExtensions
 
     private static void MapRequest(this WebApplication app, RequestInfo requestInfo)
     {
-        Delegate requestDelegate;
-        RouteHandlerBuilder routeHandlerBuilder;
-
+        var services = app.Services.GetRequiredService<IServiceProviderIsService>();
+        var requestType = requestInfo.RequestType;
+        var responseType = requestInfo.ResponseType;
         Type endpointsType;
-        if (app.Services.IsRequestHandlerTaskValueRegistered(requestInfo.RequestType))
-        {
+        if (services.IsService(typeof(IRequestHandler<,>).MakeGenericType(requestType, responseType)))
             endpointsType = typeof(EndpointsMethods);
-        }
+        else if (services.IsService(typeof(MitMediator.Tasks.IRequestHandler<,>).MakeGenericType(requestType, responseType)))
+            endpointsType = typeof(EndpointsMethodsForTaskHandlers);
         else
+            return;
+
+        var isStream = typeof(IStreamRequest).IsAssignableFrom(requestType);
+        var fromQuery = isStream || requestInfo.MethodType is MethodType.Get or MethodType.Delete;
+        var isFile = typeof(IFileRequest).IsAssignableFrom(requestType);
+        if (isFile && requestInfo.MethodType is not (MethodType.Post or MethodType.PostCreate))
+            throw new NotSupportedException("IFileRequest requires HTTP POST.");
+
+        var methods = fromQuery ? QueryMethods : isFile ? FileMethods : BodyMethods;
+        var keyTypes = requestInfo.KeyTypes;
+        var factory = endpointsType.GetMethod(methods[keyTypes.Length], BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod([requestType, responseType, .. keyTypes]);
+        var requestDelegate = (Delegate)factory.Invoke(null, [requestInfo])!;
+        var pattern = requestInfo.PatternWithTypesOfRoutParams;
+        var routeHandlerBuilder = requestInfo.MethodType switch
         {
-            if (app.Services.IsRequestHandlerTaskRegistered(requestInfo.RequestType))
-            {
-                endpointsType = typeof(EndpointsMethodsForTaskHandlers);
-            }
-            else
-            {
-                return;
-            }
-        }
+            MethodType.Get => app.MapGet(pattern, requestDelegate),
+            MethodType.Put => app.MapPut(pattern, requestDelegate),
+            MethodType.Post or MethodType.PostCreate => app.MapPost(pattern, requestDelegate),
+            MethodType.Delete => app.MapDelete(pattern, requestDelegate),
+            _ => throw new NotSupportedException($"Http method {requestInfo.MethodType} is not supported")
+        };
 
-
-        if (requestInfo.MethodType is MethodType.Get or MethodType.Delete)
-        {
-            if (requestInfo.IsKeyRequest)
-            {
-                requestDelegate = WithGetParamsAndKeys(requestInfo, endpointsType);
-            }
-            else
-            {
-                var methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParams),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType);
-
-                requestDelegate = (Delegate)methodInfo.Invoke(null, [requestInfo])!;
-            }
-        }
+        var status = requestInfo.MethodType == MethodType.PostCreate
+            ? StatusCodes.Status201Created : StatusCodes.Status200OK;
+        if (responseType == typeof(Unit))
+            routeHandlerBuilder.Produces(status);
+        else if (responseType == typeof(byte[]) || responseType == typeof(FileResponse) ||
+                 responseType == typeof(FileStreamResponse) || typeof(Stream).IsAssignableFrom(responseType))
+            routeHandlerBuilder.Produces(StatusCodes.Status200OK, typeof(Stream),
+                requestInfo.ContentType ?? "application/octet-stream");
         else
+            routeHandlerBuilder.Produces(status, responseType,
+                responseType == typeof(string) ? requestInfo.ContentType : null);
+
+        if (isStream)
+            routeHandlerBuilder.Accepts<Stream>("application/octet-stream");
+
+        if (fromQuery)
         {
-            if (requestInfo.IsKeyRequest)
+            routeHandlerBuilder.AddOpenApiOperationTransformer((operation, _, _) =>
             {
-                requestDelegate = GetDelegateEndpointWithBodyAndKeys(requestInfo, endpointsType);
-            }
-            else
-            {
-                string methodName;
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
+                operation.Parameters ??= new List<IOpenApiParameter>();
+                if (isStream)
                 {
-                    methodName = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? nameof(EndpointsMethods.FormWithFile)
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodName = nameof(EndpointsMethods.WithBody);
+                    if (operation.RequestBody?.Content?["application/octet-stream"] is { } media)
+                        media.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+                    operation.Parameters.Add(new OpenApiParameter
+                    {
+                        Name = "Content-Disposition",
+                        In = ParameterLocation.Header,
+                        Description = "Optional attachment file name (filename* or filename).",
+                        Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                    });
                 }
 
-                var methodInfo = endpointsType
-                    .GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType);
+                foreach (var parameter in OpenApiParameterGenerator.GenerateFromType(requestType))
+                    operation.Parameters.Add(parameter);
 
-                requestDelegate = (Delegate)methodInfo.Invoke(null, [requestInfo])!;
-            }
+                return Task.CompletedTask;
+            });
         }
 
-        switch (requestInfo.MethodType)
-        {
-            case MethodType.Get:
-                routeHandlerBuilder = app.MapGet(requestInfo.PatternWithTypesOfRoutParams, requestDelegate)
-                        .AddOpenApiOperationTransformer((operation, context, ct) =>
-                        {
-                            if (operation.Parameters is null)
-                            {
-                                operation.Parameters = new List<IOpenApiParameter>();
-                            }
-
-                            var queryParams = OpenApiParameterGenerator.GenerateFromType(requestInfo.RequestType);
-                            foreach (var openApiParameter in queryParams)
-                            {
-                                operation.Parameters.Add(openApiParameter);
-                            }
-
-                            return Task.CompletedTask;
-                        })
-                        .Produces(StatusCodes.Status200OK, requestInfo.ResponseType)
-                    ;
-                break;
-            case MethodType.Put:
-                routeHandlerBuilder = app.MapPut(requestInfo.PatternWithTypesOfRoutParams, requestDelegate)
-                    .Produces(StatusCodes.Status200OK, requestInfo.ResponseType);
-                break;
-            case MethodType.Post:
-                routeHandlerBuilder = app.MapPost(requestInfo.PatternWithTypesOfRoutParams, requestDelegate)
-                    .Produces(StatusCodes.Status200OK, requestInfo.ResponseType);
-                break;
-            case MethodType.PostCreate:
-                routeHandlerBuilder = app.MapPost(requestInfo.PatternWithTypesOfRoutParams, requestDelegate)
-                    .Produces(StatusCodes.Status201Created, requestInfo.ResponseType);
-                break;
-            case MethodType.Delete:
-                routeHandlerBuilder = app.MapDelete(requestInfo.PatternWithTypesOfRoutParams, requestDelegate)
-                    .Produces(StatusCodes.Status200OK, requestInfo.ResponseType);
-                break;
-            default:
-                throw new NotSupportedException($"Http method {requestInfo.MethodType} is not supported");
-        }
-
-        if (requestInfo.IsKeyRequest && requestInfo.MethodType is MethodType.Post or MethodType.PostCreate or MethodType.Put)
+        if (!fromQuery && requestInfo.IsKeyRequest)
         {
             routeHandlerBuilder.AddOpenApiOperationTransformer((operation, context, _) =>
             {
@@ -174,224 +138,39 @@ public static class RegisterEndpointsExtensions
         }
     }
 
-    private static Delegate WithGetParamsAndKeys(RequestInfo requestInfo, Type endpointsType)
-    {
-        MethodInfo methodInfo = null;
-        var keyTypes = RequestInfo.GetKeysTypes(requestInfo.RequestType);
-        switch (requestInfo.KeysCount)
-        {
-            case 1:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd1Key),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0]);
-                break;
-            case 2:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd2Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1]);
-                break;
-            case 3:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd3Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                        keyTypes[2]);
-                break;
-            case 4:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd4Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                        keyTypes[2], keyTypes[3]);
-                break;
-            case 5:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd5Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                        keyTypes[2], keyTypes[3], keyTypes[4]);
-                break;
-            case 6:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd6Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                        keyTypes[2], keyTypes[3], keyTypes[4], keyTypes[5]);
-                break;
-            case 7:
-                methodInfo = endpointsType
-                    .GetMethod(nameof(EndpointsMethods.WithGetParamsAnd7Keys),
-                        BindingFlags.Static | BindingFlags.NonPublic)!
-                    .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                        keyTypes[2], keyTypes[3], keyTypes[4], keyTypes[5], keyTypes[6]);
-                break;
-        }
+    private static readonly string[] QueryMethods =
+    [
+        nameof(EndpointsMethods.WithGetParams),
+        nameof(EndpointsMethods.WithGetParamsAnd1Key),
+        nameof(EndpointsMethods.WithGetParamsAnd2Keys),
+        nameof(EndpointsMethods.WithGetParamsAnd3Keys),
+        nameof(EndpointsMethods.WithGetParamsAnd4Keys),
+        nameof(EndpointsMethods.WithGetParamsAnd5Keys),
+        nameof(EndpointsMethods.WithGetParamsAnd6Keys),
+        nameof(EndpointsMethods.WithGetParamsAnd7Keys),
+    ];
 
-        var requestDelegate = (Delegate)methodInfo.Invoke(null, [requestInfo])!;
-        return requestDelegate;
-    }
+    private static readonly string[] BodyMethods =
+    [
+        nameof(EndpointsMethods.WithBody),
+        nameof(EndpointsMethods.WithBodyAnd1Key),
+        nameof(EndpointsMethods.WithBodyAnd2Keys),
+        nameof(EndpointsMethods.WithBodyAnd3Keys),
+        nameof(EndpointsMethods.WithBodyAnd4Keys),
+        nameof(EndpointsMethods.WithBodyAnd5Keys),
+        nameof(EndpointsMethods.WithBodyAnd6Keys),
+        nameof(EndpointsMethods.WithBodyAnd7Keys),
+    ];
 
-    private static Delegate GetDelegateEndpointWithBodyAndKeys(RequestInfo requestInfo, Type endpointsType)
-    {
-        MethodInfo methodInfo = null;
-        var keyTypes = RequestInfo.GetKeysTypes(requestInfo.RequestType);
-        switch (requestInfo.KeysCount)
-        {
-            case 1:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd1Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd1Key),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0]);
-                }
-
-                break;
-            case 2:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd2Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0],
-                                keyTypes[1])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd2Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1]);
-                }
-
-                break;
-            case 3:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd3Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0],
-                                keyTypes[1], keyTypes[2])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd3Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                            keyTypes[2]);
-                }
-                break;
-            case 4:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd4Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                                keyTypes[2],  keyTypes[3])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd4Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                            keyTypes[2],  keyTypes[3]);
-                }
-
-                break;
-            case 5:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd5Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                                keyTypes[2],  keyTypes[3], keyTypes[4])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd5Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                            keyTypes[2],  keyTypes[3], keyTypes[4]);
-                }
-
-                break;
-            case 6:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd6Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                                keyTypes[2],  keyTypes[3], keyTypes[4],  keyTypes[5])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd6Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                            keyTypes[2],  keyTypes[3], keyTypes[4],  keyTypes[5]);
-                }
-
-                break;
-            case 7:
-                if (typeof(IFileRequest).IsAssignableFrom(requestInfo.RequestType))
-                {
-                    methodInfo = requestInfo.MethodType is MethodType.Post or MethodType.PostCreate
-                        ? endpointsType
-                            .GetMethod(nameof(EndpointsMethods.FormWithFileAnd7Key),
-                                BindingFlags.Static | BindingFlags.NonPublic)!
-                            .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                                keyTypes[2],  keyTypes[3], keyTypes[4],  keyTypes[5], keyTypes[6])
-                        : throw new NotImplementedException(
-                            "IFileRequest can only be used with HTTP POST requests due to multipart/form-data limitations.");
-                }
-                else
-                {
-                    methodInfo = endpointsType
-                        .GetMethod(nameof(EndpointsMethods.WithBodyAnd7Keys),
-                            BindingFlags.Static | BindingFlags.NonPublic)!
-                        .MakeGenericMethod(requestInfo.RequestType, requestInfo.ResponseType, keyTypes[0], keyTypes[1],
-                            keyTypes[2],  keyTypes[3], keyTypes[4],  keyTypes[5], keyTypes[6]);
-                }
-
-                break;
-        }
-
-        var requestDelegate = (Delegate)methodInfo.Invoke(null, [requestInfo])!;
-        return requestDelegate;
-    }
+    private static readonly string[] FileMethods =
+    [
+        nameof(EndpointsMethods.FormWithFile),
+        nameof(EndpointsMethods.FormWithFileAnd1Key),
+        nameof(EndpointsMethods.FormWithFileAnd2Key),
+        nameof(EndpointsMethods.FormWithFileAnd3Key),
+        nameof(EndpointsMethods.FormWithFileAnd4Key),
+        nameof(EndpointsMethods.FormWithFileAnd5Key),
+        nameof(EndpointsMethods.FormWithFileAnd6Key),
+        nameof(EndpointsMethods.FormWithFileAnd7Key),
+    ];
 }

@@ -7,12 +7,21 @@
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <Title>MitMediator.AutoApi.HttpMediator</Title>
         <Authors>Dmitry Protko</Authors>
-        <Description>Http client for MitMediator.AutoApi</Description>
+        <Description>Send strongly typed MitMediator requests to AutoApi endpoints over HTTP with support for client pipelines, file uploads and downloads.</Description>
         <PackageProjectUrl>https://github.com/dzmprt/MitMediator.AutoApi</PackageProjectUrl>
         <PackageIcon>logo.png</PackageIcon>
         <RepositoryUrl>https://github.com/dzmprt/MitMediator.AutoApi</RepositoryUrl>
         <PackageTags>mediator;request;response;queries;commands;mitmediator;minimalapi;autoapi;cqrs;httpmediator;httpclient</PackageTags>
-        <PackageReleaseNotes>v10.1.0-rc-1
+        <PackageReleaseNotes>v10.1.0-rc-2
+- Added IStreamRequest for raw POST and PUT uploads with query parameters and an optional file name
+- Fixed route suffixes for custom tags and duplicate slashes after the base path
+- Required complete placeholders for multi-key routes and validated file inputs in FileRequest
+- Avoided constructing handlers during endpoint registration and registering duplicate routes for repeated assemblies
+- Added support for indexed objects and nullable collection items in GET and DELETE queries
+- Returned HTTP 400 for malformed query values
+- Updated OpenAPI for binary downloads, multipart route keys, DELETE parameters and recursive types
+- Fixed HttpClient URL resolution and reran downstream pipeline behaviors on every retry
+- Preserved Unicode download names and respected JsonPropertyName on properties with private setters
 - Breaking: endpoint attribute types are now sealed
 - Excluded route keys from JSON request serialization
 - Added support for reading non-seekable file and response streams
@@ -28,7 +37,7 @@
         <TrimMode>full</TrimMode>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageLicenseFile>LICENSE</PackageLicenseFile>
-        <Version>10.1.0-rc-1</Version>
+        <Version>10.1.0-rc-2</Version>
         <LangVersion>14</LangVersion>
     </PropertyGroup>
 
@@ -51,7 +60,7 @@
     <ItemGroup>
         <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
     </ItemGroup>
-        <ItemGroup>
+      <ItemGroup>
     <PackageReference Include="MitMediator.AutoApi.Abstractions" />
   </ItemGroup>
 </Project>

@@ -12,17 +12,8 @@ internal sealed class PrivateSetterResolver : DefaultJsonTypeInfoResolver
 
         foreach (var prop in typeInfo.Properties)
         {
-            if (prop.Set is null)
-            {
-                var propertyInfo = type.GetProperty(prop.Name,
-                    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-
-                var setter = propertyInfo?.SetMethod;
-                if (setter is not null)
-                {
-                    prop.Set = (obj, value) => setter.Invoke(obj, new object[] { value });
-                }
-            }
+            if (prop.Set is null && prop.AttributeProvider is PropertyInfo { SetMethod: not null } property)
+                prop.Set = property.SetValue;
         }
 
         return typeInfo;

@@ -4,6 +4,20 @@ namespace MitMediator.AutoApi.HttpMediator.Tests;
 
 public class PrivateSetterResolverTests
 {
+    private sealed class RenamedModel
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("display_name")]
+        public string Name { get; private set; } = "";
+    }
+
+    [Fact]
+    public void PrivateSetter_RespectsJsonPropertyName()
+    {
+        var options = new JsonSerializerOptions { TypeInfoResolver = new PrivateSetterResolver() };
+        var model = JsonSerializer.Deserialize<RenamedModel>("""{"display_name":"Alex"}""", options);
+        Assert.Equal("Alex", model!.Name);
+    }
+
     private class Person
     {
         public string Name { get; private set; } = "default";

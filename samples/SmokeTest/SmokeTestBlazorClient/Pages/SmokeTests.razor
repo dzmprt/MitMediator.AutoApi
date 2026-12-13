@@ -5,7 +5,13 @@
 @using MitMediator.AutoApi.Abstractions
 @using MitMediator.AutoApi.HttpMediator
 @using MitMediator.AutoApi.HttpMediator.Extensions
+@using SmokeTest
+@using SmokeTest.Application.UseCase.Files.Commands.UpdateFile
+@using SmokeTest.Application.UseCase.Test.Commands.PostDecimal
+@using SmokeTest.Application.UseCase.Test.Queries.GetDecimal
+@using SmokeTest.Application.UseCase.Test.Queries.GetByKeyWithCustomPath
 @using SmokeTest.Application.UseCase.Files.Commands.ImportFileBytes
+@using SmokeTest.Application.UseCase.Files.Commands.StreamUpload
 @using SmokeTest.Application.UseCase.Files.Commands.ImportFileBytesWithName
 @using SmokeTest.Application.UseCase.Files.Commands.ImportFileStream
 @using SmokeTest.Application.UseCase.Files.Commands.ImportFileStreamWithName
@@ -39,6 +45,7 @@
 @using SmokeTest.Application.UseCase.Test.Queries.GetWithQueryParams
 @using SmokeTest.Application.UseCase.Test.Queries.GetWithSuffix
 @inject IClientMediator ClientMediator
+@inject IHttpClientFactory ClientFactory
 
 
 <h1>Smoke tests</h1>
@@ -103,6 +110,16 @@ else
             Key = 123
         };
         _testsResults.Add(await SendRequestAsync<GetTestByKeyQuery, string>(getTestByKeyQuery));
+
+        const string stringKey = "/string%key?value=true";
+        _testsResults.Add(await SendRequestAsync<GetTestByStringKeyQuery, string>(
+            new GetTestByStringKeyQuery { Key = stringKey }));
+        _testsResults.Add(await SendRequestAsync<UpdateTestByStringKeyCommand, string>(
+            new UpdateTestByStringKeyCommand { Key = stringKey, TestData = "test" }));
+        _testsResults.Add(await SendRequestAsync<GetTestByKeyWithCustomPathQuery, string>(
+            new GetTestByKeyWithCustomPathQuery { Key = 123 }));
+        _testsResults.Add(await SendRequestAsync<GetDecimalQuery, decimal>(new GetDecimalQuery { Key = 123.456m }));
+        _testsResults.Add(await SendRequestAsync<PostDecimalCommand, decimal>(new PostDecimalCommand { Value = 123.456m }));
 
         var getTestByKey2Query = new GetTestByKey2Query
         {
@@ -301,6 +318,28 @@ Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("test"))
         var pngBase64 =
                     "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAABHNCSVQICAgIfAhkiAAAAAlwSFlzAAAApgAAAKYB3X3/OAAAABl0RVh0U29mdHdhcmUAd3d3Lmlua3NjYXBlLm9yZ5vuPBoAAANCSURBVEiJtZZPbBtFFMZ/M7ubXdtdb1xSFyeilBapySVU8h8OoFaooFSqiihIVIpQBKci6KEg9Q6H9kovIHoCIVQJJCKE1ENFjnAgcaSGC6rEnxBwA04Tx43t2FnvDAfjkNibxgHxnWb2e/u992bee7tCa00YFsffekFY+nUzFtjW0LrvjRXrCDIAaPLlW0nHL0SsZtVoaF98mLrx3pdhOqLtYPHChahZcYYO7KvPFxvRl5XPp1sN3adWiD1ZAqD6XYK1b/dvE5IWryTt2udLFedwc1+9kLp+vbbpoDh+6TklxBeAi9TL0taeWpdmZzQDry0AcO+jQ12RyohqqoYoo8RDwJrU+qXkjWtfi8Xxt58BdQuwQs9qC/afLwCw8tnQbqYAPsgxE1S6F3EAIXux2oQFKm0ihMsOF71dHYx+f3NND68ghCu1YIoePPQN1pGRABkJ6Bus96CutRZMydTl+TvuiRW1m3n0eDl0vRPcEysqdXn+jsQPsrHMquGeXEaY4Yk4wxWcY5V/9scqOMOVUFthatyTy8QyqwZ+kDURKoMWxNKr2EeqVKcTNOajqKoBgOE28U4tdQl5p5bwCw7BWquaZSzAPlwjlithJtp3pTImSqQRrb2Z8PHGigD4RZuNX6JYj6wj7O4TFLbCO/Mn/m8R+h6rYSUb3ekokRY6f/YukArN979jcW+V/S8g0eT/N3VN3kTqWbQ428m9/8k0P/1aIhF36PccEl6EhOcAUCrXKZXXWS3XKd2vc/TRBG9O5ELC17MmWubD2nKhUKZa26Ba2+D3P+4/MNCFwg59oWVeYhkzgN/JDR8deKBoD7Y+ljEjGZ0sosXVTvbc6RHirr2reNy1OXd6pJsQ+gqjk8VWFYmHrwBzW/n+uMPFiRwHB2I7ih8ciHFxIkd/3Omk5tCDV1t+2nNu5sxxpDFNx+huNhVT3/zMDz8usXC3ddaHBj1GHj/As08fwTS7Kt1HBTmyN29vdwAw+/wbwLVOJ3uAD1wi/dUH7Qei66PfyuRj4Ik9is+hglfbkbfR3cnZm7chlUWLdwmprtCohX4HUtlOcQjLYCu+fzGJH2QRKvP3UNz8bWk1qMxjGTOMThZ3kvgLI5AzFfo379UAAAAASUVORK5CYII=";
         var bytes = Convert.FromBase64String(pngBase64);
+        using var uploadStream = new MemoryStream(bytes);
+        var upload = new UploadStreamCommand();
+        upload.SetFile(uploadStream);
+        _testsResults.Add(await SendRequestAsync<UploadStreamCommand, StreamReceipt>(upload));
+
+        using var updateStream = new MemoryStream(bytes);
+        var update = new UpdateStreamCommand { Key = 42, Label = "front & back" };
+        update.SetFile(updateStream, "обложка 1.png");
+        _testsResults.Add(await SendRequestAsync<UpdateStreamCommand, StreamReceipt>(update));
+
+        await SendStreamAsync<ImportRawStreamWithNameCommand, FileStreamResponse>(bytes, "img.png");
+        await SendStreamAsync<ImportRawStreamCommand, Stream>(bytes);
+        await SendStreamAsync<ImportRawBytesWithNameCommand, FileResponse>(bytes, "img.png");
+        await SendStreamAsync<ImportRawBytesCommand, byte[]>(bytes);
+
+        await SendStreamAsync<ImportRawStreamCommand, Stream>([]);
+
+        using var multipart = new MemoryStream(bytes);
+        var updateFile = new UpdateFileCommand();
+        updateFile.SetFile(multipart, "img.png");
+        _testsResults.Add(await SendRequestAsync<UpdateFileCommand, byte[]>(updateFile));
+
         using var stream = new MemoryStream(bytes);
         var importFileStreamWithNameCommand = new ImportFileStreamWithNameCommand();
         importFileStreamWithNameCommand.SetFile(stream, "img.png");
@@ -334,7 +373,39 @@ FileStreamResponse>(importFileStreamWithNameCommand));
         };
         _testsResults.Add(await SendRequestAsync<GetByKey7WithDifferentTypesQuery, string>(getByKey7WithDifferentTypesQuery));
 
+        using var api = ClientFactory.CreateClient("baseHttpClient");
+        await CheckAsync("201 Location and X-Total-Count", () => ApiContractChecks.VerifyHeadersAsync(api));
+        await CheckAsync("OpenAPI v1 and v2", () => ApiContractChecks.VerifyOpenApiAsync(api));
+        await CheckAsync("GetReportQuery and HTTP 400", () => ApiContractChecks.VerifyQueryAsync(ClientMediator, api));
         _isLoading = false;
+    }
+
+    private async Task CheckAsync(string name, Func<Task> check)
+    {
+        try
+        {
+            await check();
+            _testsResults.Add((name, "", "Passed"));
+        }
+        catch (Exception ex)
+        {
+            _testsResults.Add((name, "", $"Exception: {ex.Message}"));
+        }
+    }
+
+    private async Task SendStreamAsync<TRequest, TResponse>(byte[] bytes, string? fileName = null)
+        where TRequest : StreamRequest, IRequest<TResponse>, new()
+    {
+        var input = $"{bytes.Length} bytes";
+        try
+        {
+            var result = await FileUploadChecks.VerifyEchoAsync<TRequest, TResponse>(ClientMediator, bytes, fileName);
+            _testsResults.Add((typeof(TRequest).Name, input, result));
+        }
+        catch (Exception ex)
+        {
+            _testsResults.Add((typeof(TRequest).Name, input, $"Exception: {ex.Message}"));
+        }
     }
 
     protected async Task<(string, string, string)> SendRequestAsync<TRequest, TResponse>(TRequest request) where TRequest :

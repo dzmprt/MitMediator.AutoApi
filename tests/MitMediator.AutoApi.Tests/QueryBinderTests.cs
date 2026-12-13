@@ -11,6 +11,68 @@ namespace MitMediator.AutoApi.Tests;
 
 public class QueryBinderTests
 {
+    private sealed class SearchQuery
+    {
+        public ContractFilter[] Filters { get; init; } = [];
+        public DateTime Date { get; init; }
+        public Guid Id { get; init; }
+        public DayOfWeek Day { get; init; }
+    }
+
+    [Fact]
+    public void IndexedArray_BindsNestedPropertiesAndLocalDate()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.QueryString = new("?Filters[0].Label=one&Filters[1].Label=two&Date=12/31/2025&Day=monday");
+        var query = QueryBinder.BindFromQuery<SearchQuery>(context);
+        Assert.Equal(["one", "two"], query.Filters.Select(item => item.Label));
+        Assert.Equal(new DateTime(2025, 12, 31), query.Date);
+        Assert.Equal(DayOfWeek.Monday, query.Day);
+    }
+
+    [Theory]
+    [InlineData("?Id=not-a-guid")]
+    [InlineData("?Date=2025-02-29")]
+    [InlineData("?Day=unknown")]
+    public void MalformedTypedQueryFailsBinding(string query)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.QueryString = new(query);
+        Assert.False(QueryBinder.TryBindFromQuery<SearchQuery>(context, out _));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("attachment; filename=\"report 1.bin\"", "report 1.bin")]
+    [InlineData("attachment; filename=old.bin; filename*=UTF-8''%C3%A9.bin", "é.bin")]
+    public void StreamBinding_AttachesOriginalBodyWithoutReadingIt(string? disposition, string? expectedName)
+    {
+        var context = new DefaultHttpContext();
+        using var source = new MemoryStream([1, 2, 3]) { Position = 1 };
+        context.Request.Body = source;
+        context.Request.QueryString = new QueryString("?Label=a%26b&Count=0");
+        if (disposition is not null)
+            context.Request.Headers.ContentDisposition = disposition;
+
+        Assert.True(QueryBinder.TryBindFromQuery<UpdateContractBlobCommand>(context, out var request));
+        Assert.Same(source, request.GetFileStream());
+        Assert.Equal(1, source.Position);
+        Assert.Equal(expectedName, request.GetFileName());
+        Assert.Equal("a&b", request.Label);
+        Assert.Equal(0, request.Count);
+    }
+
+    [Theory]
+    [InlineData("invalid header")]
+    [InlineData("attachment; filename=\"  \"")]
+    public void StreamBinding_RejectsInvalidContentDisposition(string disposition)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Headers.ContentDisposition = disposition;
+
+        Assert.False(QueryBinder.TryBindFromQuery<UpdateContractBlobCommand>(context, out _));
+    }
+
     [Fact]
     public void SetProperty_ShouldSetInitOnlyProperty()
     {
@@ -29,6 +91,30 @@ public class QueryBinderTests
         QueryBinder.SetProperty(request, "Missing", 42, new DefaultHttpContext());
 
         Assert.Equal(0, request.Key);
+    }
+
+    [Theory]
+    [InlineData("/api/prefix-a%2Fb", "/api/prefix-{key}", "a%2Fb")]
+    [InlineData("/api/value", "/api/{other}", "value")]
+    [InlineData("/api", "/api/{key?}", "fallback")]
+    public void RouteBinding_PreservesBoundValueWhenRawSegmentIsAmbiguous(
+        string path, string pattern, string value)
+    {
+        var request = new StringKeyRequest();
+        QueryBinder.SetProperty(request, "Key", value, CreateRouteContext(path, pattern));
+        Assert.Equal(value, request.Key);
+    }
+
+    [Theory]
+    [InlineData("/prefix/api/books/a%252Fb?name=%2F", "a%2Fb", "a%2Fb")]
+    [InlineData("/prefix/api/books/a%2Fb?name=x", "a%2Fb", "a/b")]
+    [InlineData("/prefix/api/books/plain?name=%2F", "plain", "plain")]
+    public void RouteBinding_IgnoresQueryAndPathBase(string raw, string bound, string expected)
+    {
+        var request = new StringKeyRequest();
+        var context = CreateRouteContext(raw, "/api/books/{key}");
+        QueryBinder.SetProperty(request, "Key", bound, context);
+        Assert.Equal(expected, request.Key);
     }
 
     [Fact]
@@ -144,7 +230,7 @@ public class QueryBinderTests
         var requestInfo = new RequestInfo(typeof(GetTestQuery));
         var endpoint = EndpointsMethods.WithGetParamsAnd7Keys<GetTestQuery, string, int, int, int, int, int, int, int>(requestInfo);
 
-        var result = (ValueTask<IResult>)endpoint.DynamicInvoke(1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(endpoint.DynamicInvoke(1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None));
 
         await result;
 
@@ -224,7 +310,7 @@ public class QueryBinderTests
         var requestInfo = new RequestInfo(typeof(GetTestQuery));
         var endpoint = EndpointsMethods.WithBodyAnd7Keys<GetTestQuery, string, int, int, int, int, int, int, int>(requestInfo);
 
-        var result = (ValueTask<IResult>)endpoint.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None);
+        var result = Assert.IsType<ValueTask<IResult>>(endpoint.DynamicInvoke(request, 1, 2, 3, 4, 5, 6, 7, context, CancellationToken.None));
 
         await result;
 

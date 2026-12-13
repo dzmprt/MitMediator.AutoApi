@@ -5,16 +5,24 @@ namespace MitMediator.AutoApi.HttpMediator.Tests;
 
 public class HttpRequestsHelperTests
 {
+    [Fact]
+    public void RouteEncoder_FormatsNullAndSmallIntegers()
+    {
+        Assert.Equal("null", HttpRequestsHelper.ToRouteString(null));
+        Assert.Equal("255", HttpRequestsHelper.ToRouteString(byte.MaxValue));
+        Assert.Equal("-32768", HttpRequestsHelper.ToRouteString(short.MinValue));
+    }
+
     private class SingleRequest : IRequest<int>, IKeyRequest<string>
     {
-        public string Key { get; init; }
+        public string Key { get; init; } = string.Empty;
     }
 
     private class MultiRequest : IRequest<int>, IKeyRequest<string, string>
     {
-        public string Key1 { get; init; }
+        public string Key1 { get; init; } = string.Empty;
         
-        public string Key2 { get; init; }
+        public string Key2 { get; init; } = string.Empty;
     }
 
     private class NoKeyRequest : IRequest

@@ -7,6 +7,86 @@ namespace MitMediator.AutoApi.HttpMediator.Tests;
 
 public class HttpMediatorTests
 {
+    [Theory]
+    [InlineData(false, "outer-in,inner-in,handler,inner-out,outer-out", "sent")]
+    [InlineData(true, "outer-in,inner-in,outer-out", "cached")]
+    public async Task Pipeline_PreservesOrderAndAllowsShortCircuit(bool cached, string expected, string result)
+    {
+        var calls = new List<string>();
+        using var cts = new CancellationTokenSource();
+        var request = new SampleRequest();
+        var handler = new Mock<IClientRequestHandler<SampleRequest, string>>(MockBehavior.Strict);
+        handler.Setup(h => h.HandleAsync(request, cts.Token)).Returns(() =>
+        {
+            calls.Add("handler");
+            return ValueTask.FromResult("sent");
+        });
+        var pipeline = new ClientRequestPipeline<SampleRequest, string>(
+            [new TraceBehavior("outer", calls), new TraceBehavior("inner", calls, cached)], handler.Object);
+
+        Assert.Equal(result, await pipeline.InvokeAsync(request, cts.Token));
+        Assert.Equal(expected, string.Join(",", calls));
+    }
+
+    private sealed class TraceBehavior(string name, List<string> calls, bool cached = false)
+        : IClientPipelineBehavior<SampleRequest, string>
+    {
+        public async ValueTask<string> HandleAsync(SampleRequest request,
+            IClientRequestHandlerNext<SampleRequest, string> nextPipe, CancellationToken cancellationToken)
+        {
+            calls.Add(name + "-in");
+            if (cached) return "cached";
+            var result = await nextPipe.InvokeAsync(request, cancellationToken);
+            calls.Add(name + "-out");
+            return result;
+        }
+    }
+
+    [Theory]
+    [InlineData("/api", "https://host/api/v1/samples")]
+    [InlineData("api", "https://host/root/api/v1/samples")]
+    [InlineData("https://other/api/", "https://other/api/v1/samples")]
+    public void AbsoluteUrl_UsesHttpClientUriResolution(string path, string expected)
+    {
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>()))
+            .Returns(() => new HttpClient { BaseAddress = new Uri("https://host/root/") });
+        var services = new Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(IHttpClientFactory))).Returns(factory.Object);
+
+        var mediator = new HttpMediator(services.Object, path);
+        Assert.Equal(expected, mediator.GetRequestAbsoluteUrl<SampleRequest, string>(new()));
+    }
+
+    [Fact]
+    public async Task RepeatedNext_InvokesDownstreamBehaviorOnEveryAttempt()
+    {
+        var downstream = new Mock<IClientPipelineBehavior<SampleRequest, string>>();
+        downstream.Setup(b => b.HandleAsync(It.IsAny<SampleRequest>(),
+                It.IsAny<IClientRequestHandlerNext<SampleRequest, string>>(), default))
+            .ReturnsAsync("handled");
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
+        var services = new Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(IHttpClientFactory))).Returns(factory.Object);
+        services.Setup(s => s.GetService(typeof(IEnumerable<IClientPipelineBehavior<SampleRequest, string>>)))
+            .Returns(new IClientPipelineBehavior<SampleRequest, string>[] { new RepeatBehavior(), downstream.Object });
+
+        var mediator = new HttpMediator(services.Object, "api");
+        Assert.Equal("handled/handled", await mediator.SendAsync<SampleRequest, string>(new(), default));
+    }
+
+    private sealed class RepeatBehavior : IClientPipelineBehavior<SampleRequest, string>
+    {
+        public async ValueTask<string> HandleAsync(SampleRequest request,
+            IClientRequestHandlerNext<SampleRequest, string> nextPipe, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            var first = await nextPipe.InvokeAsync(request, cancellationToken);
+            return first + "/" + await nextPipe.InvokeAsync(request, cancellationToken);
+        }
+    }
+
     public class SampleRequest : IRequest<string> { }
     
     public class SampleVoidRequest : IRequest{ }
@@ -74,7 +154,6 @@ public class HttpMediatorTests
     public async Task SendAsync_ShouldInvokePipelineNoResponse()
     {
         var serviceProviderMock = new Mock<IServiceProvider>();
-        var expectedResponse = "test-response";
         var cancellationToken = CancellationToken.None;
         
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();

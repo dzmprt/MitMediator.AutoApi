@@ -15,7 +15,7 @@ builder.Services.AddCors(options =>
             .AllowAnyMethod()
             .AllowAnyHeader()
             .WithExposedHeaders("Content-Disposition")
-            .WithExposedHeaders("X-Total-Count");
+            .WithExposedHeaders("X-Total-Count", "Location");
     });
 });
 

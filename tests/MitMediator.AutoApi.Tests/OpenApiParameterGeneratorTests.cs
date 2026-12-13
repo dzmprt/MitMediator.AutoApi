@@ -7,6 +7,29 @@ namespace MitMediator.AutoApi.Tests;
 
 public class OpenApiParameterGeneratorTests
 {
+    private sealed class Tree
+    {
+        public string? Name { get; init; }
+        public Tree? Parent { get; init; }
+        public List<Tree>? Children { get; init; }
+    }
+
+    [Fact]
+    public void RemoveKeyProperties_LeavesBodylessOperationUnchanged()
+    {
+        var operation = new OpenApiOperation();
+        OpenApiParameterGenerator.RemoveKeyPropertiesFromRequestBody(
+            operation, typeof(KeyOpenApiRequest), new JsonOptions().SerializerOptions);
+        Assert.Null(operation.RequestBody);
+    }
+
+    [Fact]
+    public void GenerateFromType_StopsAtRecursiveReferences()
+    {
+        var parameters = OpenApiParameterGenerator.GenerateFromType(typeof(Tree));
+        Assert.Equal(["Name", "Children"], parameters.Select(p => p.Name));
+    }
+
     [Fact]
     public void GenerateFromType_MapsScalarsAndNestedValues()
     {
@@ -100,6 +123,7 @@ public class OpenApiParameterGeneratorTests
         OpenApiParameterGenerator.RemoveKeyPropertiesFromRequestBody(
             operation, typeof(KeyOpenApiRequest), new JsonOptions().SerializerOptions);
 
+        Assert.NotNull(operation.RequestBody.Content);
         var bodySchema = operation.RequestBody.Content["application/json"].Schema!;
         Assert.DoesNotContain("resource_id", bodySchema.Properties!.Keys);
         Assert.DoesNotContain("resource_id", bodySchema.Required!);

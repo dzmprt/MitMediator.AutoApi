@@ -11,6 +11,7 @@ public class Book
     /// Max title length.
     /// </summary>
     public const int MaxTitleLength = 1000;
+    public const int MaxCoverBytes = 80_000;
     
     /// <summary>
     /// Book id.

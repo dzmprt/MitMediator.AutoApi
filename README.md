@@ -24,13 +24,13 @@
 
 ```bash
 # for ASP.NET API projects
-dotnet add package MitMediator.AutoApi -v 10.1.0-rc
+dotnet add package MitMediator.AutoApi -v 10.1.0-rc-2
 
 # for application layer
-dotnet add package MitMediator.AutoApi.Abstractions -v 10.1.0-rc
+dotnet add package MitMediator.AutoApi.Abstractions -v 10.1.0-rc-2
 
 # for client application (MAUI, Blazor, UWP, etc.)
-dotnet add package MitMediator.AutoApi.HttpMediator -v 10.1.0-rc
+dotnet add package MitMediator.AutoApi.HttpMediator -v 10.1.0-rc-2
 ```
 
 ### 2. Use extension for IEndpointRouteBuilder
@@ -112,6 +112,10 @@ Version prefix (v1, v2, etc.) is prepended to the route as part of the base path
 | UpdateAuthorBioRequest      | `PUT /v1/authors/bio`          |
 
 ### `GET` endpoint with query params
+
+GET and DELETE support nested fields such as `Filter.Label=blue`, repeated scalar values such as
+`Ids=1&Ids=2`, and indexed objects such as `Filters[0].Label=blue&Filters[1].Label=red`.
+Start indices at zero and keep them consecutive. Invalid numbers, dates and enum names return HTTP 400.
 
 ```csharp
 // Api URL: GET /v1/books?limit=1&offset=1&freeText=clara
@@ -205,7 +209,9 @@ public struct GetBooksQuery : IRequest<Book[]>
 }
 ```
 
-### `GET` endpoint with version, custom tag, URL pattern and specified HTTP method
+### `DELETE` endpoint with a custom route and two keys
+
+For requests with multiple route keys, include each numbered placeholder in the pattern, starting with `{key1}`.
 
 ```csharp
 // Custom URL pattern overrides base route
@@ -227,31 +233,49 @@ public class GetBookCoverQuery: KeyRequest<int>, IRequest<byte[]>;
 
 ## Upload and download files
 
-For requests implementing `IRequest<byte[]>`/`IRequest<Stream>`, or  `IRequest<FileResponse>`/
-`IRequest<FileStreamResponse>`, the response will use `"application/octet-stream"` by default. To specify a download
-file name, use the `FileResponse` or `FileStreamResponse` response.
-Use `[ResponseContentType("image/png")]` attribute for custom content type
+### Download
 
-When a request implements `IFileRequest` or inherits from `FileRequest`, it will be bound using `[FromForm]`.
-File parameters from `IFileRequest` will be automatically inferred via `IFromFile`. Apply `[DisableAntiforgery]` to skip
-CSRF protection for file upload endpoints or non-browser clients
-
-### Examples
-
-### `GET` endpoint text file ("application/octet-stream")
+Return `byte[]` or `Stream`. To include a file name, use `FileResponse` or `FileStreamResponse`.
+The default content type is `application/octet-stream`. Override it with `[ResponseContentType("image/png")]`.
 
 ```csharp
-// Api URL: GET /v1/books/123/text
-public class GetBookTextQuery: KeyRequest<int>, IRequest<byte[]>;
+public sealed class GetBookTextQuery : KeyRequest<int>, IRequest<byte[]>;
 ```
 
-### `POST` upload and download file with file name
+### Upload
+
+Use `StreamRequest` for raw uploads or `FileRequest` for multipart forms. Add `IKeyRequest<...>` for route keys.
 
 ```csharp
-// Api URL: POST /v1/documents/word
-[DisableAntiforgery]
-public class ImportDocumentWordCommand : FileRequest, IRequest<FileResponse>;
+public sealed class UploadCoverCommand : StreamRequest, IRequest;
+public sealed class ImportDocumentCommand : FileRequest, IRequest<FileResponse>;
 ```
+
+Both use `SetFile` on the client. The file name is optional for raw uploads.
+
+```csharp
+var request = new UploadCoverCommand();
+request.SetFile(File.OpenRead("cover.png"), "cover.png");
+await httpMediator.SendAsync(request, cancellationToken);
+```
+
+In the handler, use `await request.GetFileStream().CopyToAsync(destination, cancellationToken);`.
+Treat raw uploads as forward-only. `HttpMediator` disposes the client stream, so open a new one for each retry.
+
+ASP.NET Core validates antiforgery tokens by default for multipart forms. To disable validation for a
+specific endpoint, apply `[DisableAntiforgery]` to its request type. With cookie authentication, protect
+both upload types against CSRF.
+
+### Choosing an upload contract
+
+| | `IStreamRequest` | `IFileRequest` |
+|---|---|---|
+| Best for | Large files, direct writes to storage | HTML forms, rich metadata, repeated reads |
+| Method | POST or PUT | POST |
+| Body | `application/octet-stream` | `multipart/form-data` (`formFile` part) |
+| Extra fields | Query string | Form fields |
+| File name | Optional via `Content-Disposition` | Required |
+| Server binding | Reads `HttpRequest.Body` directly | Buffers `IFormFile` in memory or on disk |
 
 ## X-Total-Count Header
 
@@ -337,6 +361,21 @@ public class AuthorizationHeaderInjection<TRequest, TResponse> : IHttpHeaderInje
 }
 ```
 
-## See [samples](./samples)
+## Running the [samples](./samples)
+
+From the repository root, start a server in one terminal and its client in another.
+The console clients accept an optional server URL as their first argument.
+
+```sh
+dotnet run --project samples/SmokeTest/SmokeTestWebApi --launch-profile http
+dotnet run --project samples/SmokeTest/SmokeTestClient -- http://localhost:5035/
+```
+
+BooksCatalog starts with 30 books in an in-memory SQLite database. Restarting the server resets the catalog.
+
+```sh
+dotnet run --project samples/BooksCatalog/Server/BooksCatalog.WebApi --no-launch-profile -- --urls http://localhost:5043
+dotnet run --project samples/BooksCatalog/BooksCatalogConsoleClient -- http://localhost:5043/
+```
 
 ## MIT [License](LICENSE)

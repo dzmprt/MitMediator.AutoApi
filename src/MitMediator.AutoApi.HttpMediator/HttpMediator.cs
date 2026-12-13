@@ -25,17 +25,18 @@ public class HttpMediator : IClientMediator
 
     }
 
-    public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
+    public async ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
         where TRequest : IRequest<TResponse>
     {
         var behaviors = _serviceProvider
             .GetServices<IClientPipelineBehavior<TRequest, TResponse>>();
 
-        var handler = new HttpRequestHandler<TRequest, TResponse>(_serviceProvider, _baseUrl, CreateHttpClient());
+        using var client = CreateHttpClient();
+        var handler = new HttpRequestHandler<TRequest, TResponse>(_serviceProvider, _baseUrl, client);
 
-        using var behaviorEnumerator = behaviors.GetEnumerator();
-        var pipeline = new ClientRequestPipeline<TRequest, TResponse>(behaviorEnumerator, handler);
-        return pipeline.InvokeAsync(request, cancellationToken);
+        var pipeline = new ClientRequestPipeline<TRequest, TResponse>(
+            behaviors as IReadOnlyList<IClientPipelineBehavior<TRequest, TResponse>> ?? behaviors.ToArray(), handler);
+        return await pipeline.InvokeAsync(request, cancellationToken);
     }
 
     public ValueTask<Unit> SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
@@ -46,7 +47,9 @@ public class HttpMediator : IClientMediator
 
     public string GetRequestAbsoluteUrl<TRequest, TResponse>(TRequest request) where TRequest : IRequest<TResponse>
     {
-        return $"{CreateHttpClient().BaseAddress}{HttpRequestsHelper.GetUrl(request, _baseUrl)}";
+        using var client = CreateHttpClient();
+        var url = HttpRequestsHelper.GetUrl(request, _baseUrl);
+        return client.BaseAddress is null ? url : new Uri(client.BaseAddress, url).AbsoluteUri;
     }
 
     public string GetRequestAbsoluteUrl<TRequest>(TRequest request) where TRequest : IRequest

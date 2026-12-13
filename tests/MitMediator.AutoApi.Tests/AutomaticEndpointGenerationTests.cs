@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -56,8 +59,38 @@ public class AutomaticEndpointGenerationTests
     }
 
     [Theory]
+    [InlineData(true, MethodType.Put, "IFileRequest requires HTTP POST")]
+    [InlineData(true, MethodType.Get, "IFileRequest requires HTTP POST")]
+    [InlineData(false, (MethodType)999, "not supported")]
+    public async Task UseAutoApi_RejectsUnsupportedMethodsBeforeStartup(bool file, MethodType method, string expected)
+    {
+        var type = TypeFactory.CreateApiRequestType("InvalidMatrixRequest", 0, file, method);
+        await using var app = BuildApp(type, false);
+        var exception = Assert.Throws<NotSupportedException>(() => app.UseAutoApi("api", [type.Assembly]));
+        Assert.Contains(expected, exception.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Multipart_RequiresAntiforgeryUnlessExplicitlyDisabled(bool disabled)
+    {
+        var type = disabled ? typeof(ImportMatrix0Request) :
+            TypeFactory.CreateApiRequestType("ImportProtectedRequest", 0, isFileRequest: true);
+        await using var app = BuildApp(type, false);
+        app.UseAutoApi("api", [type.Assembly]);
+        await app.StartAsync();
+
+        var endpoint = Assert.Single(app.Services.GetRequiredService<EndpointDataSource>()
+            .Endpoints.OfType<RouteEndpoint>());
+        var metadata = endpoint.Metadata.GetMetadata<IAntiforgeryMetadata>();
+        Assert.NotNull(metadata);
+        Assert.Equal(!disabled, metadata.RequiresValidation);
+    }
+
+    [Theory]
     [MemberData(nameof(RequestMatrix))]
-    public async Task UseAutoApi_GeneratesEveryMethodAndKeyCount(
+    public async Task UseAutoApi_DispatchesEveryMethodAndKeyCount(
         string prefix,
         int keysCount,
         bool taskHandler)
@@ -78,11 +111,32 @@ public class AutomaticEndpointGenerationTests
 
         Assert.Equal(GetExpectedHttpMethod(prefix), GetHttpMethod(endpoint));
         Assert.Equal(GetExpectedPattern(keysCount), endpoint.RoutePattern.RawText);
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var path = MatrixPath(keysCount);
+        using var message = new HttpRequestMessage(new HttpMethod(GetExpectedHttpMethod(prefix)), path);
+        if (prefix is "Get" or "Delete")
+        {
+            // Excessive query nesting must fail before invoking the handler, for every key count.
+            using var nested = new HttpRequestMessage(message.Method, path + "?" + new string('.', 65) + "x=1");
+            using var invalid = await client.SendAsync(nested);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Null(app.Services.GetRequiredService<Capture>().Request);
+        }
+        else
+        {
+            message.Content = JsonContent.Create(new { Key = -1, Key1 = -1 });
+        }
+
+        using var response = await client.SendAsync(message);
+        Assert.Equal(prefix == "Create" ? HttpStatusCode.Created : HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(42, await response.Content.ReadFromJsonAsync<int>());
+        AssertRouteKeys(app, requestType, keysCount);
     }
 
     [Theory]
     [MemberData(nameof(FileRequestMatrix))]
-    public async Task UseAutoApi_GeneratesMultipartRequestForEveryKeyCount(
+    public async Task UseAutoApi_DispatchesMultipartRequestForEveryKeyCount(
         int keysCount,
         bool taskHandler)
     {
@@ -98,6 +152,38 @@ public class AutomaticEndpointGenerationTests
 
         Assert.Equal("POST", GetHttpMethod(endpoint));
         Assert.Equal(GetExpectedPattern(keysCount), endpoint.RoutePattern.RawText);
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent([0, 255, 13]), "formFile", "payload.bin");
+        using var response = await client.PostAsync(MatrixPath(keysCount), form);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(42, await response.Content.ReadFromJsonAsync<int>());
+        AssertRouteKeys(app, requestType, keysCount);
+        var capture = app.Services.GetRequiredService<Capture>();
+        Assert.Equal("payload.bin", Assert.IsAssignableFrom<IFileRequest>(capture.Request).GetFileName());
+        Assert.Equal(new byte[] { 0, 255, 13 }, capture.Bytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UseAutoApi_StreamWithSevenKeys_AcceptsRawPutWithoutFormValidation(bool taskHandler)
+    {
+        var requestType = typeof(UpdateStreamMatrixRequest);
+        await using var app = BuildApp(requestType, taskHandler);
+        app.UseAutoApi("api", [requestType.Assembly]);
+        await app.StartAsync();
+
+        var endpoint = Assert.Single(app.Services.GetRequiredService<EndpointDataSource>()
+            .Endpoints.OfType<RouteEndpoint>());
+        Assert.Equal("PUT", GetHttpMethod(endpoint));
+        Assert.Equal(GetExpectedPattern(7), endpoint.RoutePattern.RawText);
+        var accepts = endpoint.Metadata.GetMetadata<IAcceptsMetadata>();
+        Assert.NotNull(accepts);
+        Assert.Equal(typeof(Stream), accepts.RequestType);
+        Assert.Equal("application/octet-stream", Assert.Single(accepts.ContentTypes));
+        Assert.Null(endpoint.Metadata.GetMetadata<IAntiforgeryMetadata>());
     }
 
     [Theory]
@@ -161,15 +247,16 @@ public class AutomaticEndpointGenerationTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel();
         builder.Services.AddOnlyMitMediator();
+        builder.Services.AddSingleton<Capture>();
         var responseType = typeof(int);
         var handlerInterface = (taskHandler
                 ? typeof(MitMediator.Tasks.IRequestHandler<,>)
                 : typeof(IRequestHandler<,>))
             .MakeGenericType(requestType, responseType);
         var handlerType = (taskHandler
-                ? typeof(TaskDummyRequestHandler<,>)
-                : typeof(DummyRequestHandler<,>))
-            .MakeGenericType(requestType, responseType);
+                ? typeof(TaskMatrixHandler<>)
+                : typeof(MatrixHandler<>))
+            .MakeGenericType(requestType);
         builder.Services.AddTransient(handlerInterface, handlerType);
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
@@ -235,33 +322,55 @@ public class AutomaticEndpointGenerationTests
         };
     }
 
-    public sealed class DummyRequestHandler<TRequest, TResponse> : IRequestHandler<TRequest, TResponse>
-        where TRequest : IRequest<TResponse>
+    private static string MatrixPath(int count) =>
+        "/api/v1/matrix" + string.Concat(Enumerable.Range(1, count).Select(i => $"/{i}"));
+
+    private static void AssertRouteKeys(WebApplication app, Type requestType, int count)
     {
-        public ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken)
+        var request = app.Services.GetRequiredService<Capture>().Request;
+        Assert.IsType(requestType, request);
+        for (var i = 1; i <= count; i++)
         {
-            return ValueTask.FromResult(default(TResponse)!);
+            var property = requestType.GetProperty(count == 1 ? "Key" : $"Key{i}");
+            Assert.Equal(i, property!.GetValue(request));
         }
     }
 
-    public sealed class TaskDummyRequestHandler<TRequest, TResponse>
-        : MitMediator.Tasks.IRequestHandler<TRequest, TResponse>
-        where TRequest : IRequest<TResponse>
+    private sealed class Capture
     {
-        public Task<TResponse> Handle(TRequest request, CancellationToken cancellationToken)
+        public object? Request { get; private set; }
+        public byte[]? Bytes { get; private set; }
+
+        public async Task<int> RecordAsync(object request, CancellationToken cancellationToken)
         {
-            return Task.FromResult(default(TResponse)!);
+            Request = request;
+            if (request is FileRequest file)
+                Bytes = await file.ReadToEndAsync(cancellationToken);
+            return 42;
         }
     }
 
+    private sealed class MatrixHandler<T>(Capture capture) : IRequestHandler<T, int> where T : IRequest<int>
+    {
+        public ValueTask<int> HandleAsync(T request, CancellationToken cancellationToken)
+            => new(capture.RecordAsync(request, cancellationToken));
+    }
+
+    private sealed class TaskMatrixHandler<T>(Capture capture) : MitMediator.Tasks.IRequestHandler<T, int> where T : IRequest<int>
+    {
+        public Task<int> Handle(T request, CancellationToken cancellationToken)
+            => capture.RecordAsync(request, cancellationToken);
+    }
 }
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix0Request : FileRequest, IRequest<int>;
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix1Request : FileRequest, IRequest<int>, IKeyRequest<int>
 {
     public int Key { get; init; }
@@ -269,6 +378,7 @@ public sealed class ImportMatrix1Request : FileRequest, IRequest<int>, IKeyReque
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix2Request : FileRequest, IRequest<int>, IKeyRequest<int, int>
 {
     public int Key1 { get; init; }
@@ -277,6 +387,7 @@ public sealed class ImportMatrix2Request : FileRequest, IRequest<int>, IKeyReque
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix3Request : FileRequest, IRequest<int>, IKeyRequest<int, int, int>
 {
     public int Key1 { get; init; }
@@ -286,6 +397,7 @@ public sealed class ImportMatrix3Request : FileRequest, IRequest<int>, IKeyReque
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix4Request
     : FileRequest, IRequest<int>, IKeyRequest<int, int, int, int>
 {
@@ -297,6 +409,7 @@ public sealed class ImportMatrix4Request
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix5Request
     : FileRequest, IRequest<int>, IKeyRequest<int, int, int, int, int>
 {
@@ -309,6 +422,7 @@ public sealed class ImportMatrix5Request
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix6Request
     : FileRequest, IRequest<int>, IKeyRequest<int, int, int, int, int, int>
 {
@@ -322,8 +436,23 @@ public sealed class ImportMatrix6Request
 
 [Tag("matrix")]
 [Suffix("")]
+[DisableAntiforgery]
 public sealed class ImportMatrix7Request
     : FileRequest, IRequest<int>, IKeyRequest<int, int, int, int, int, int, int>
+{
+    public int Key1 { get; init; }
+    public int Key2 { get; init; }
+    public int Key3 { get; init; }
+    public int Key4 { get; init; }
+    public int Key5 { get; init; }
+    public int Key6 { get; init; }
+    public int Key7 { get; init; }
+}
+
+[Tag("matrix")]
+[Suffix("")]
+public sealed class UpdateStreamMatrixRequest
+    : StreamRequest, IRequest<int>, IKeyRequest<int, int, int, int, int, int, int>
 {
     public int Key1 { get; init; }
     public int Key2 { get; init; }
