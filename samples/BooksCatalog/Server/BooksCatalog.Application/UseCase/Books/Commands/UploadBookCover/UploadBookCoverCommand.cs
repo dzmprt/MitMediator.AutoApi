@@ -4,8 +4,8 @@ using MitMediator.AutoApi.Abstractions.Attributes;
 
 namespace BooksCatalog.Application.UseCase.Books.Commands.UploadBookCover;
 
-[DisableAntiforgery]
-public class UploadBookCoverCommand : FileRequest, IKeyRequest<int>, IRequest
+[EnableRateLimiting(RateLimiterPolicyNames.AddOrUpdateBookLimit)]
+public class UploadBookCoverCommand : StreamRequest, IKeyRequest<int>, IRequest
 {
     /// <summary>
     /// Book id.

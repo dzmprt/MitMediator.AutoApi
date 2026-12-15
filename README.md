@@ -11,6 +11,7 @@
 - [How It Works](#how-it-works)
 - [Examples](#examples)
 - [Change default mapping](#change-default-mapping)
+- [Rate limiting](#rate-limiting)
 - [Upload and download files](#upload-and-download-files)
 - [X-Total-Count Header](#x-total-count-header)
 - [Location header](#location-header)
@@ -24,13 +25,13 @@
 
 ```bash
 # for ASP.NET API projects
-dotnet add package MitMediator.AutoApi -v 10.1.0-rc-2
+dotnet add package MitMediator.AutoApi -v 10.1.0-rc-3
 
 # for application layer
-dotnet add package MitMediator.AutoApi.Abstractions -v 10.1.0-rc-2
+dotnet add package MitMediator.AutoApi.Abstractions -v 10.1.0-rc-3
 
 # for client application (MAUI, Blazor, UWP, etc.)
-dotnet add package MitMediator.AutoApi.HttpMediator -v 10.1.0-rc-2
+dotnet add package MitMediator.AutoApi.HttpMediator -v 10.1.0-rc-3
 ```
 
 ### 2. Use extension for IEndpointRouteBuilder
@@ -186,6 +187,7 @@ Supported attributes:
 | `MethodAttribute`              | `[Method(MethodType.Post)]`                    | `POST v1/books`                                           |
 | `DescriptionAttribute`         | `[Description("My custom description")]`       | See description (in xml doc or swagger)                   |
 | `DisableAntiforgeryAttribute`  | `[DisableAntiforgery]`                         | Antiforgery protection has been disabled for the endpoint |
+| `EnableRateLimitingAttribute`  | `[EnableRateLimiting("BookWrites")]`           | Applies a named [rate limiting](#rate-limiting) policy    |
 | `ResponseContentTypeAttribute` | `[ResponseContentType("image/png")]`           | Result will have selected content type                    |
 | `IgnoreRequestAttribute`       | `[IgnoreRequest]`                              | Request will be ignored 🚫                                |
 
@@ -229,6 +231,20 @@ public class DoSomeWithBookAndDeleteCommand : KeyRequest<int, Guid>, IRequest<Bo
 // Api URL: GET /v1/books/123/cover
 [ResponseContentType("image/png")]
 public class GetBookCoverQuery: KeyRequest<int>, IRequest<byte[]>;
+```
+
+## Rate limiting
+
+Apply `[EnableRateLimiting]` to a request class or struct to select one named ASP.NET Core rate limiting
+policy for the generated HTTP endpoint. Direct calls through the in-process mediator bypass HTTP middleware.
+
+```csharp
+using MitMediator;
+using MitMediator.AutoApi.Abstractions;
+using MitMediator.AutoApi.Abstractions.Attributes;
+
+[EnableRateLimiting("BookWrites")]
+public class DeleteBookCommand : KeyRequest<int>, IRequest;
 ```
 
 ## Upload and download files

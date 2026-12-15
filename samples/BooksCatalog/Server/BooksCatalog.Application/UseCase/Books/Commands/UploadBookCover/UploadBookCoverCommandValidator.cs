@@ -14,7 +14,5 @@ public class UploadBookCoverCommandValidator : AbstractValidator<UploadBookCover
     public UploadBookCoverCommandValidator()
     {
         RuleFor(c => c.Key).GreaterThan(0);
-        RuleFor(c => c.GetFileStream().Length).LessThanOrEqualTo(Book.MaxCoverBytes)
-            .When(c => c.GetFileStream().CanSeek);
     }
 }

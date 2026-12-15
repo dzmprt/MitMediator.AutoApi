@@ -1,18 +1,20 @@
 using BooksCatalog.Domain;
 using MitMediator;
 using MitMediator.AutoApi.Abstractions;
+using MitMediator.AutoApi.Abstractions.Attributes;
 
 namespace BooksCatalog.Application.UseCase.Books.Commands.CreateBook;
 
 /// <summary>
 /// Create book command.
 /// </summary>
+[EnableRateLimiting(RateLimiterPolicyNames.AddOrUpdateBookLimit)]
 public struct CreateBookCommand : IRequest<CreatedBookResponse>
 {
     /// <summary>
     /// Title.
     /// </summary>
-    public string Title { get; init; }
+    public required string Title { get; init; }
     
     /// <summary>
     /// Author id.
@@ -22,5 +24,5 @@ public struct CreateBookCommand : IRequest<CreatedBookResponse>
     /// <summary>
     /// Genre.
     /// </summary>
-    public string GenreName { get; init; }
+    public required string GenreName { get; init; }
 }
