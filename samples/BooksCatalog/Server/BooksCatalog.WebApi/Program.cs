@@ -3,6 +3,7 @@ using BooksCatalog.Domain;
 using BooksCatalog.Infrastructure;
 using MitMediator.AutoApi;
 using BooksCatalog.WebApi.Middlewares;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,9 +13,28 @@ builder.Services.AddOpenApi();
 builder.Services.AddApplicationServices();
 builder.Services.AddPersistenceServices();
 
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(RateLimiterPolicyNames.AddOrUpdateBookLimit, context =>
+    {
+        var clientIp = context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
+        return RateLimitPartition.GetSlidingWindowLimiter(clientIp, static _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = 3,
+            Window = TimeSpan.FromSeconds(10),
+            SegmentsPerWindow = 5,
+            QueueLimit = 0
+        });
+    });
+});
+
 var app = builder.Build();
 
 InitDatabase(app);
+
+app.UseRateLimiter();
 
 app.UseCustomExceptionsHandler();
 app.UseAutoApi("api", [typeof(BooksCatalog.Application.DependencyInjection).Assembly]);

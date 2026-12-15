@@ -21,7 +21,21 @@ public class UploadBookCoverCommandHandler(IBaseRepository<Book> booksRepository
             throw new NotFoundException();
         }
 
-        var imgBytes = await request.ReadToEndAsync(cancellationToken);
+        var stream = request.GetFileStream();
+        var buffer = new byte[Book.MaxCoverBytes + 1];
+
+        var bytesRead = await stream.ReadAtLeastAsync(
+            buffer,
+            buffer.Length,
+            throwOnEndOfStream: false,
+            cancellationToken: cancellationToken);
+
+        if (bytesRead > Book.MaxCoverBytes)
+        {
+            throw new BadOperationException("Cover file is too large.");
+        }
+
+        var imgBytes = buffer[..bytesRead];
         if (!imagesService.IsPngImage(imgBytes))
         {
             throw new BadOperationException("Only PNG images are allowed");

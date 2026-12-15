@@ -71,10 +71,14 @@ public static class RegisterEndpointsExtensions
             ? StatusCodes.Status201Created : StatusCodes.Status200OK;
         if (responseType == typeof(Unit))
             routeHandlerBuilder.Produces(status);
-        else if (responseType == typeof(byte[]) || responseType == typeof(FileResponse) ||
-                 responseType == typeof(FileStreamResponse) || typeof(Stream).IsAssignableFrom(responseType))
+        else if (responseType == typeof(byte[]) ||
+                responseType == typeof(FileResponse) ||
+                responseType == typeof(FileStreamResponse) ||
+                typeof(Stream).IsAssignableFrom(responseType))
+        {
             routeHandlerBuilder.Produces(StatusCodes.Status200OK, typeof(Stream),
                 requestInfo.ContentType ?? "application/octet-stream");
+        }
         else
             routeHandlerBuilder.Produces(status, responseType,
                 responseType == typeof(string) ? requestInfo.ContentType : null);
@@ -135,6 +139,11 @@ public static class RegisterEndpointsExtensions
         if (requestInfo.IsDisableAntiforgery)
         {
             routeHandlerBuilder.DisableAntiforgery();
+        }
+
+        if (requestInfo.RateLimiterPolicyName != null)
+        {
+            routeHandlerBuilder.RequireRateLimiting(requestInfo.RateLimiterPolicyName);
         }
     }
 

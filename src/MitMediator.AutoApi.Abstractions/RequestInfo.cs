@@ -70,6 +70,11 @@ public class RequestInfo
     public bool IsDisableAntiforgery { get; }
 
     /// <summary>
+    /// Rate limiter policy name.
+    /// </summary>
+    public string? RateLimiterPolicyName { get; }
+
+    /// <summary>
     /// Create RequestInfo.
     /// </summary>
     public RequestInfo(Type requestType, string? basePath = null)
@@ -119,9 +124,16 @@ public class RequestInfo
         ContentType = GetContentType(requestType);
         IsIgnored = GetIsIgnored(requestType);
         IsDisableAntiforgery = GetIsDisableAntiforgery(requestType);
+        RateLimiterPolicyName = GetRateLimiterPolicyName(requestType);
     }
 
     internal Type[] KeyTypes { get; }
+
+    private static string? GetRateLimiterPolicyName(Type requestType)
+    {
+        var attribute = requestType.GetCustomAttribute<EnableRateLimitingAttribute>();
+        return attribute?.PolicyName;
+    }
 
     private static bool GetIsDisableAntiforgery(Type requestType)
     {

@@ -12,7 +12,8 @@
         <PackageIcon>logo.png</PackageIcon>
         <RepositoryUrl>https://github.com/dzmprt/MitMediator.AutoApi</RepositoryUrl>
         <PackageTags>mediator;request;response;queries;commands;mitmediator;minimalapi;autoapi;cqrs;httpmediator;httpclient</PackageTags>
-        <PackageReleaseNotes>v10.1.0-rc-2
+        <PackageReleaseNotes>v10.1.0-rc-3
+- Added EnableRateLimitingAttribute to apply a named ASP.NET Core rate limiting policy to the HTTP endpoint generated for a request class or struct
 - Added IStreamRequest for raw POST and PUT uploads with query parameters and an optional file name
 - Fixed route suffixes for custom tags and duplicate slashes after the base path
 - Required complete placeholders for multi-key routes and validated file inputs in FileRequest
@@ -37,7 +38,7 @@
         <TrimMode>full</TrimMode>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageLicenseFile>LICENSE</PackageLicenseFile>
-        <Version>10.1.0-rc-2</Version>
+        <Version>10.1.0-rc-3</Version>
         <LangVersion>14</LangVersion>
     </PropertyGroup>
 
@@ -60,7 +61,7 @@
     <ItemGroup>
         <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
     </ItemGroup>
-      <ItemGroup>
+          <ItemGroup>
     <PackageReference Include="MitMediator.AutoApi.Abstractions" />
   </ItemGroup>
 </Project>
